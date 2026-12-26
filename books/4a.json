@@ -1,0 +1,51 @@
+{
+  "book": "4a",
+  "title": "城市出行",
+  "cards": 12,
+  "units": [
+    6,
+    6
+  ],
+  "titles": [
+    "交通工具",
+    "城市地标"
+  ],
+  "images": 12,
+  "visual": 12,
+  "clips": 24,
+  "jpeg_bytes": 175449,
+  "word_bytes": 84526,
+  "sentence_bytes": 172756,
+  "font_bytes": 354969,
+  "glyphs": 88,
+  "bytes": 793004,
+  "crc32": "e3663e35",
+  "pcm_crc32": "1d3c9175",
+  "sha256": "30a6ca06a70fa99fffb7611ac5559fa804b6139037665fab973118bef349a38f",
+  "credits": {
+    "attribution": "Word Atlas contributors • CC BY 4.0",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://github.com/designfuchen/word-atlas/tree/707b475535483e45dacb65643fb7a13e445ac693/public/atlas",
+    "adaptation": "Illustrations scaled and converted to 288px JPEG. US words trimmed, level-adjusted and converted to mono 16 kHz IMA ADPCM. IPA reviewed and edited.",
+    "ids": [
+      "bike",
+      "taxi",
+      "plane",
+      "truck",
+      "ship",
+      "bus",
+      "museum",
+      "school",
+      "supermarket",
+      "hospital",
+      "library",
+      "cinema"
+    ],
+    "files": [
+      "img/{id}.webp",
+      "audio/us/{id}.mp3"
+    ],
+    "examples": "Original practice sentences. Example audio synthesized with Kokoro-82M (af_heart).",
+    "fonts": "Noto Sans and Noto Sans SC, SIL OFL 1.1."
+  }
+}

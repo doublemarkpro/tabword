@@ -1,0 +1,51 @@
+{
+  "book": "4b",
+  "title": "校园生活",
+  "cards": 12,
+  "units": [
+    6,
+    6
+  ],
+  "titles": [
+    "学习用品",
+    "课后运动"
+  ],
+  "images": 12,
+  "visual": 12,
+  "clips": 24,
+  "jpeg_bytes": 165152,
+  "word_bytes": 83827,
+  "sentence_bytes": 157396,
+  "font_bytes": 338675,
+  "glyphs": 85,
+  "bytes": 750196,
+  "crc32": "03973c61",
+  "pcm_crc32": "a0164958",
+  "sha256": "0d98362562775cefd2fef3c97b2a5dff7328764bcfc8ff603f7b84d87e4467f5",
+  "credits": {
+    "attribution": "Word Atlas contributors • CC BY 4.0",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://github.com/designfuchen/word-atlas/tree/707b475535483e45dacb65643fb7a13e445ac693/public/atlas",
+    "adaptation": "Illustrations scaled and converted to 288px JPEG. US words trimmed, level-adjusted and converted to mono 16 kHz IMA ADPCM. IPA reviewed and edited.",
+    "ids": [
+      "book",
+      "pencil",
+      "computer",
+      "ruler",
+      "paper",
+      "desk",
+      "basketball",
+      "dance",
+      "swim",
+      "volleyball",
+      "ski",
+      "football"
+    ],
+    "files": [
+      "img/{id}.webp",
+      "audio/us/{id}.mp3"
+    ],
+    "examples": "Original practice sentences. Example audio synthesized with Kokoro-82M (af_heart).",
+    "fonts": "Noto Sans and Noto Sans SC, SIL OFL 1.1."
+  }
+}

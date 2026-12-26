@@ -1,0 +1,51 @@
+{
+  "book": "3a",
+  "title": "动物朋友",
+  "cards": 12,
+  "units": [
+    6,
+    6
+  ],
+  "titles": [
+    "身边动物",
+    "野生动物"
+  ],
+  "images": 12,
+  "visual": 12,
+  "clips": 24,
+  "jpeg_bytes": 180547,
+  "word_bytes": 78976,
+  "sentence_bytes": 155061,
+  "font_bytes": 299483,
+  "glyphs": 76,
+  "bytes": 718701,
+  "crc32": "edb74377",
+  "pcm_crc32": "73a8b73a",
+  "sha256": "77ef65922f4cdb75263d7f256ba9642bdd8ed07efc47e030528e76fb981d97d0",
+  "credits": {
+    "attribution": "Word Atlas contributors • CC BY 4.0",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://github.com/designfuchen/word-atlas/tree/707b475535483e45dacb65643fb7a13e445ac693/public/atlas",
+    "adaptation": "Illustrations scaled and converted to 288px JPEG. US words trimmed, level-adjusted and converted to mono 16 kHz IMA ADPCM. IPA reviewed and edited.",
+    "ids": [
+      "dog",
+      "pig",
+      "cat",
+      "bee",
+      "cow",
+      "bird",
+      "elephant",
+      "lion",
+      "monkey",
+      "giraffe",
+      "tiger",
+      "panda"
+    ],
+    "files": [
+      "img/{id}.webp",
+      "audio/us/{id}.mp3"
+    ],
+    "examples": "Original practice sentences. Example audio synthesized with Kokoro-82M (af_heart).",
+    "fonts": "Noto Sans and Noto Sans SC, SIL OFL 1.1."
+  }
+}

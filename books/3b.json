@@ -1,0 +1,51 @@
+{
+  "book": "3b",
+  "title": "美味餐桌",
+  "cards": 12,
+  "units": [
+    6,
+    6
+  ],
+  "titles": [
+    "果蔬篮",
+    "餐桌美食"
+  ],
+  "images": 12,
+  "visual": 12,
+  "clips": 24,
+  "jpeg_bytes": 156989,
+  "word_bytes": 82348,
+  "sentence_bytes": 166523,
+  "font_bytes": 357021,
+  "glyphs": 88,
+  "bytes": 768151,
+  "crc32": "a3151e36",
+  "pcm_crc32": "b8066faf",
+  "sha256": "64ff32270f678b87b395ffecea338098c747d2c3a3c369bddc0dac9d7f93ccfe",
+  "credits": {
+    "attribution": "Word Atlas contributors • CC BY 4.0",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://github.com/designfuchen/word-atlas/tree/707b475535483e45dacb65643fb7a13e445ac693/public/atlas",
+    "adaptation": "Illustrations scaled and converted to 288px JPEG. US words trimmed, level-adjusted and converted to mono 16 kHz IMA ADPCM. IPA reviewed and edited.",
+    "ids": [
+      "apple",
+      "carrot",
+      "grape",
+      "tomato",
+      "banana",
+      "strawberry",
+      "rice",
+      "tea",
+      "sandwich",
+      "milk",
+      "corn",
+      "salad"
+    ],
+    "files": [
+      "img/{id}.webp",
+      "audio/us/{id}.mp3"
+    ],
+    "examples": "Original practice sentences. Example audio synthesized with Kokoro-82M (af_heart).",
+    "fonts": "Noto Sans and Noto Sans SC, SIL OFL 1.1."
+  }
+}

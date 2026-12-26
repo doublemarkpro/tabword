@@ -1,0 +1,11 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.png binary
+*.jpg binary
+*.wib binary
+*.bin binary
+preview/*.html -text -diff
+src/catalog.h linguist-generated=true
+preview/*.html linguist-generated=true
+docs/*-OFL.txt whitespace=-blank-at-eol
