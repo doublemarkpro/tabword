@@ -23,16 +23,25 @@ python tools/package.py
 
 没有有效课程时设备会提示插卡或同步。各学员记录按词包布局区分，位于 `/WordIsle/state/`。轮换存档不能防止整张 SD 卡损坏。更换词序、重装或换卡前请将整个 WordIsle 文件夹另行备份。
 
-## 游戏回归
+## 实机检查与截图
 
-在构建 30006 的首页，用 `python tools/verify_games.py --port COM3` 测试五款游戏的浅色和深色整局。程序使用临时学员，逐局核对原有档案。加上 `--frames .work/game-frames` 可导出 18 张测试画面，输出目录应为新目录。测试时请勿额外点按。串口输出包含学习数量，分享前请去除个人信息。
+在装有配套示例词包的 Tab5 上回到首页。先关闭串口监视器，再选择要测的功能。以下命令使用临时学员，检查结束后核对原有档案和设置。测试期间请勿点按屏幕。
+
+```sh
+python tools/verify_games.py --port COM3 --parent-only --frames .work/parent-frames
+python tools/verify_games.py --port COM3 --frames .work/game-frames
+```
+
+第一条适用于 3.1.0，检查家长中心、扫码页、学习到时和校时提醒，输出 4 张图。测试只用演示凭据，不开启真实热点。第二条运行五款游戏各两局，输出 18 张图。输出目录必须是新目录。省略 `--frames` 及其路径可只运行检查。
+
+测试工具核对图像长度、CRC32 和显示采样。实机端需另行确认实体手机连接、音质和手动操作体验。参见[家长中心指南](family.md)及[验证记录](verification.md)。
 
 ## 维护词库
 
 1. 参照[编辑说明](sample-books.md)解包、修改并验证新文件，确认新包放在 books 目录、同名清单匹配。
 2. 运行 `python tools/book_index.py --write` 更新家长页面使用的四个词包摘要。只检查时省略 `--write`。此操作不需要制图、重建字体或更换签名密钥。
 3. 重新编译应用和[离线预览](../tools/preview/README.md)。手机传输只接受当前固件登记的四个包。设备从 SD 读取或经 USB 同步会检查格式、长度与 CRC。
-4. 文件名 3a、3b、4a、4b 为固定存储槽位。更改显示标题时请同时更新 `src/library.h` 与 `src/connect3.h`。每册最多 220 项、12 MiB，第一个槽位最多 8 个单元，其他各 6 个。
+4. 文件名 3a、3b、4a、4b 为固定存储槽位。更改显示标题时请同时更新 `src/library.h` 与 `src/family_web.h`。每册最多 220 项、12 MiB，第一个槽位最多 8 个单元，其他各 6 个。
 
 ## 更新界面和插图
 
@@ -50,8 +59,8 @@ python tools/book_index.py
 
 ## 签名与更新
 
-固件使用两个 0x7E0000 字节的应用分区，选择记录在 0xFD0000。正常更新先校验 ECDSA P-256 签名及递增版本号，再写备用分区。应用没有配置启动失败自动回滚。签名机制仅覆盖升级路径，不提供存储加密。
+固件使用两个 0x7E0000 字节的应用分区，选择记录在 0xFD0000。正常更新先校验 ECDSA P-256 签名及递增版本号，再写备用分区。应用没有配置启动失败自动回滚。请勿跨课程版本混刷，签名和版本检查不能判断不同版本的词库是否匹配。签名机制仅覆盖升级路径，不提供存储加密。
 
 仓库提供公钥，不含私钥。若要为自己的设备签发更新，**首次编译前**请将现有 src/ota_key.h 另存到工程之外，再运行 `python tools/sign_update.py --init`，创建自己的密钥对并重新编译首次安装镜像。保管好 `.work/ota-signing.pem` 的独立备份。已经安装的固件只接受其内置公钥对应的签名。
 
-后续先递增 `src/ota3.h` 的 ReleaseID，重新编译和打包，再运行 `python tools/sign_update.py`。连接已启动的设备，退出跟读和家长连接，执行 `flash.bat -Update -CheckOnly` 离线验签，再用 `flash.bat -Update -Port COM3` 安装。USB 方式会自动重启并读取运行分区验签。手机方式在家长页面选择 `.wiu`，安装成功后按提示重启。
+后续先递增 `src/ota3.h` 的 ReleaseID，重新编译和打包，再运行 `python tools/sign_update.py`。连接已启动的设备，退出跟读和家长中心，执行 `flash.bat -Update -CheckOnly` 离线验签，再用 `flash.bat -Update -Port COM3` 安装。USB 方式会自动重启并读取运行分区验签。手机方式在家长页面选择 `.wiu`，安装成功后按提示重启。

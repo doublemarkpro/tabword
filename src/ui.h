@@ -1,5 +1,6 @@
 #pragma once
 #include "paint.h"
+#include "family_qr.h"
 namespace isle {
 struct UI:Paint {
   Study s;
@@ -164,7 +165,7 @@ struct UI:Paint {
   }
   void settings(){
     heading("学习设置");
-    label("词屿  ·  Word Isle   3.0.1",1224,53,26,Green,Heavy,1);
+    label("词屿  ·  Word Isle   3.1.0",1224,53,26,Green,Heavy,1);
     frame(48,130,1184,502,25);
     const char *names[]={s.phones?"耳机音量":"播放音量","屏幕亮度","深色模式","进入词卡自动朗读","认词题型"};
     for(int i=0;i<5;i++){
@@ -362,6 +363,7 @@ struct UI:Paint {
       case VoiceLab:case FamilyLink:voiceUI();break;
       case Lexicon:case DrillHub:case DrillRun:case DrillResult:case ExamHub:drillUI();break;
       case NoCard:missingCard();break;
+      case Rest:restScreen();break;
       case Home:home();break;
       case Books:books();break;
       case Units:units();break;

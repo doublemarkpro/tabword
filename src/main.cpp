@@ -124,11 +124,16 @@ void fail(const char *reason) {
   M5.Display.setTextSize(3);
   M5.Display.drawString(reason,26,55);
 }
+bool rtcReady=false;
 void refreshDay() {
   lastRtc=millis();
+  rtcReady=false;
   if(!M5.Rtc.isEnabled()) return;
   auto d=M5.Rtc.getDate();
   if(d.year<2024 || d.year>2099 || d.date<1 || d.date>31 || d.month<1 || d.month>12) return;
+  const int days[]={31,28+(d.year%4==0),31,30,31,30,31,31,30,31,30,31};
+  if(d.date>days[d.month-1])return;
+  rtcReady=true;
   static constexpr int start[]={0,31,59,90,120,151,181,212,243,273,304,334};
   const int years=d.year-2000;
   study.today=365*years+(years+3)/4+start[d.month-1]+d.date+(years%4==0 && d.month>2);
@@ -167,7 +172,12 @@ void blit(int x,int y,int width,int height){
     else M5.Display.pushImage(dx,y,w,height,reinterpret_cast<const lgfx::rgb565_t*>(stripe));
   }
 }
+void closeTimedSession();
 void displayFrame(bool keysOnly=false,int meter=-1) {
+  if(!trial && study.enforceRest()){
+    keysOnly=false;meter=-1;
+    if(study.page==isle::Rest)closeTimedSession();
+  }
   uint32_t started=millis();
   if(study.page!=isle::Options || refreshOutput)meter=-1;
   if(refreshOutput)keysOnly=false;
@@ -195,6 +205,65 @@ void displayFrame(bool keysOnly=false,int meter=-1) {
   #endif
 }
 #include "history3.h"
+// Spending is per pupil, never restored with the contents of a textbook.
+const char *const limitKeys[]={"day0","day1","day2"};
+uint64_t storedTime=0;
+uint32_t partialTime[3]={},partialDay[3]={},lastTimeWrite=0,accountedAt=0;
+bool timeDirty=false;
+unsigned familyLimitMinutes(){return study.daily.minutes;}
+unsigned familyUsedSeconds(){return study.daily.seconds;}
+bool familyClockReady(){return study.daily.clockOK;}
+void loadFamilyTime(){
+  auto &d=study.daily;d=isle::DailyLimit{};
+  const char *key=limitKeys[study.profile];
+  if(nvs && progress.isKey(key))d.unpack(progress.getULong64(key,0));
+  storedTime=d.pack();
+  d.calendar(rtcReady?study.today:0);
+  if(partialDay[study.profile]==d.day)d.partial=partialTime[study.profile];
+  lastTimeWrite=accountedAt=millis();
+}
+bool familyFlushTime(){
+  if(trial)return true;
+  auto &d=study.daily;
+  partialTime[study.profile]=d.partial;partialDay[study.profile]=d.day;
+  if(timeDirty){history3.queue();timeDirty=false;}
+  lastTimeWrite=millis();
+  const uint64_t word=d.pack();
+  if(word==storedTime)return true;
+  const char *key=limitKeys[study.profile];
+  if(!nvs || progress.putULong64(key,word)!=sizeof(word) || progress.getULong64(key,0)!=word){
+    study.storage=false;return false;
+  }
+  storedTime=word;
+  return true;
+}
+bool familySetLimit(unsigned minutes){
+  if(trial || !nvs || !isle::DailyLimit::valid(minutes))return false;
+  auto &d=study.daily;
+  uint8_t before=d.minutes;
+  d.minutes=uint8_t(minutes);
+  if(familyFlushTime())return true;
+  d.minutes=before;
+  return false;
+}
+void familyClockChanged(){
+  if(trial)return;
+  study.daily.calendar(rtcReady?study.today:0,true);
+  familyFlushTime();
+}
+void accountLearning(uint32_t now){
+  uint32_t dt=now-accountedAt;accountedAt=now;
+  if(trial)return;
+  if(study.timedLearning() && !dim && now-lastInput<45000 && dt<5000){
+    const unsigned n=study.daily.advance(dt);
+    if(n){
+      study.rollDay();study.stats.seconds+=n;
+      study.stats.calendar[study.today%35].seconds+=n;
+      timeDirty=true;
+    }
+  }
+  if(now-lastTimeWrite>=30000)familyFlushTime();
+}
 #include "ota3.h"
 void restoreLesson(){
   using namespace isle;
@@ -217,7 +286,7 @@ void loading(const char *message){
 bool chooseVolume(int slot,bool force=false){
   using namespace isle;
   M5.Speaker.stop(0);
-  if(!history3.flush(true))return false;
+  if(!familyFlushTime() || !history3.flush(true))return false;
   if(slot!=active.id||force||!active.raw){
     loading("正在读取教材…");
     if(!store.load(slot,force)){
@@ -235,7 +304,7 @@ void handleProfile(){
   using namespace isle;
   int a=study.confirm;study.confirm=0;
   bool ok=false;
-  if(!trial && history3.flush(true)){
+  if(!trial && familyFlushTime() && history3.flush(true)){
     if(a==Study::MakeCopy)ok=history3.save('m');
     if(a==Study::RestoreCopy&&history3.read(study.profile,'m')){
       history3.take();saveLesson();ok=history3.flush(true);
@@ -243,7 +312,7 @@ void handleProfile(){
     if(a>=Study::UseProfile&&a<Study::UseProfile+3&&nvs){
       int next=a-Study::UseProfile;
       if(progress.putUChar("pupil",next)==1){
-        study.profile=next;restoreLesson();ok=true;
+        study.profile=next;loadFamilyTime();restoreLesson();ok=true;
       }
     }
   }
@@ -272,11 +341,13 @@ void processTouch(int x,int y) {
   const bool typing=((action>=isle::Letter && action<isle::Letter+26)||action==isle::Erase)
     && (study.page==isle::Spell || study.page==isle::DrillRun);
   const bool inSettings=study.page==isle::Options;
+  const bool learning=study.timedLearning();
   const bool volume=action==isle::VolumeUp || action==isle::VolumeDown;
   const bool brightness=action==isle::Brighter || action==isle::Dimmer;
   if(!brightness)routeAudio(true);
   const int oldLevel=brightness?study.p.light:study.playbackVolume();
   study.tap(action);
+  if(learning && !study.timedLearning() && !trial)familyFlushTime();
   if(study.dirty){
     if(inSettings){
       if(brightness)syncBrightness();
@@ -299,6 +370,12 @@ void processTouch(int x,int y) {
 #include "usb_books.h"
 #include "connect3.h"
 #include "voice3.h"
+void closeTimedSession(){
+  M5.Speaker.stop(0);
+  voiceSession.forget();
+  familyFlushTime();
+  history3.flush(true);
+}
 }
 
 void setup(){
@@ -333,6 +410,7 @@ void setup(){
   int last=nvs && progress.isKey("current")?progress.getUChar("current",0):0;
   refreshDay();
   if(nvs&&progress.isKey("pupil"))study.profile=progress.getUChar("pupil",0)%3;
+  loadFamilyTime();
   ui.theme(study.dark);
   ui.rect(0,0,1280,720,ui.Base);
   loading("正在读取教材…");
@@ -352,7 +430,7 @@ void setup(){
     routeAudio(true);
   }
   stripe=static_cast<uint16_t*>(heap_caps_malloc(Band*720*2,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
-  Serial.printf("Word Isle 3.0.1 | %d cards | CRC OK | touch %d | speaker %d | NVS %d | PSRAM %u free\n",
+  Serial.printf("Word Isle 3.1.0 | %d cards | CRC OK | touch %d | speaker %d | NVS %d | PSRAM %u free\n",
                 isle::active.count,M5.Touch.isEnabled(),study.audio,nvs,ESP.getFreePsram());
   displayFrame();
   Serial.printf("HOME ready | %dx%d | band=%d | RTC=%d | firstFrame=%d\n",
@@ -360,7 +438,7 @@ void setup(){
     M5.Display.readPixel(160,460)==canvas.readPixel(160,460) &&
     M5.Display.readPixel(837,311)==canvas.readPixel(837,311) &&
     M5.Display.readPixel(837,311)!=canvas.readPixel(0,0));
-  lastInput=millis();
+  lastInput=accountedAt=millis();
   ready=true;
 }
 void loop(){
@@ -370,10 +448,13 @@ void loop(){
     refreshOutput=false;
     if(study.page!=isle::Books && study.page!=isle::Units && study.page!=isle::Shelf)displayFrame();
   }
-  if(usbBooks()){lastInput=millis();return;}
+  if(usbBooks()){lastInput=accountedAt=millis();return;}
   M5.update();
   auto now=millis();
-  static uint32_t poll=0,clockAt=0;
+  accountLearning(now);
+  if(!trial && study.daily.blocked() && study.page!=isle::Rest && study.page!=isle::FamilyLink &&
+     study.page!=isle::Profiles && study.page!=isle::NoCard)displayFrame();
+  static uint32_t poll=0;
   if(now-poll>=20){
     poll=now;voiceLoop();
     bool timed=study.isDrillPage()?study.drillTick(now):
@@ -384,23 +465,16 @@ void loop(){
       playSound();displayFrame();
     }
     if(study.voiceRecording || study.linkNote==isle::Study::LinkOn || study.dAuto)lastInput=now;
-    if(now-clockAt>=1000){
-      uint32_t dt=now-clockAt;clockAt=now;
-      using namespace isle;
-      bool lesson=study.page==Quiz||study.page==Detail||study.page==Spell||study.page==GamePlay||
-        study.page==DrillRun||study.page==VoiceLab||study.page==Lexicon;
-      if(!trial && !dim && lesson && now-lastInput<45000 && dt<5000){
-        study.rollDay();++study.stats.seconds;
-        ++study.stats.calendar[study.today%35].seconds;
-        if(!(study.stats.seconds%30))history3.queue();
-      }
-    }
     if(!study.voiceRecording&&!M5.Speaker.isPlaying(0))history3.flush();
   }
-  if(now-lastRtc>60000) {
+  if(!trial && millis()-lastRtc>60000) {
     uint16_t prev=study.today;
+    bool clockWasReady=familyClockReady();
     refreshDay();
-    if(prev!=study.today){study.rollDay();displayFrame();}
+    study.daily.calendar(rtcReady?study.today:0);
+    if(prev!=study.today || clockWasReady!=familyClockReady()){
+      study.rollDay();familyFlushTime();displayFrame();
+    }
   }
   auto t=M5.Touch.getDetail();
   if(t.isPressed())lastInput=now;

@@ -11,33 +11,37 @@ void labWave(int y,const uint8_t *values,const char *name,int ms,RGB ink){
 }
 void voiceUI(){
   if(s.page==FamilyLink){
-    heading("家长连接");
+    heading("家长中心");
     label("仅本机热点  ·  不上传云端",1228,54,25,Muted,Body,1);
     if(s.linkNote==Study::LinkOn){
-      frame(48,134,590,440,26,Paper);
-      frame(665,134,566,440,26,Pale,Rule);
-      label("1   手机连接此无线网络",84,186,31,Ink,Heavy);
-      label("网络名称",86,251,25,Muted);
-      label(s.linkSSID,86,300,35,Ink,Heavy,-1,514);
-      label("本次密码",86,367,25,Muted);
-      label(s.linkKey,86,417,38,Green,Heavy,-1,514);
-      label("手机提示无法上网时，选择保持连接。",86,517,24,Muted,Body,-1,517);
-      sticker(24,1164,186,42);
-      label("2   用浏览器打开",704,186,31,Ink,Heavy);
-      label(s.linkAddress,704,260,33,Green,Heavy,-1,488);
-      label("输入本次配对码",704,352,25,Muted);
-      label(s.linkPin,702,419,56,Ink,Heavy);
-      label("请勿把密码或配对码发给他人。",704,517,24,Muted,Body,-1,490);
+      // Keep the two codes separate. The PIN is always entered on the phone.
+      for(int step=0;step<2;++step){
+        const int x=48+602*step;
+        frame(x,127,582,451,26,step?Pale:Paper,Rule);
+        dot(x+48,171,23,Green);
+        label(step?"2":"1",x+48,171,26,OnAccent,Heavy,0);
+        label(step?"连接后扫码打开家长页":"用手机相机扫码连接热点",x+88,171,30,Ink,Heavy);
+        const int left=x+168,top=210;
+        frame(left-5,top-5,256,256,10,0xffffff,Rule);
+        if(!drawFamilyQR(*this,s,step!=0,left,top)){
+          label("请按下方信息手动连接",left+123,top+123,21,0x142f3b,Heavy,0,236);
+        }
+        label(step?"网页地址":"热点名称",x+34,496,24,Muted);
+        label(step?s.linkAddress:s.linkSSID,x+548,496,29,Ink,Heavy,1,397);
+        label(step?"输入配对码":"热点密码",x+34,545,24,Muted);
+        label(step?s.linkPin:s.linkKey,x+548,544,step?37:31,Green,Heavy,1,397);
+      }
       snprintf(buf,sizeof buf,"约 %d 分钟后关闭，离开本页也会断开。",s.linkMinutes);
-      label(buf,54,646,25,Muted,Body,-1,744);
+      label(buf,53,625,25,Ink,Heavy,-1,741);
+      label("手机提示无法上网时，选择保持连接。请勿分享密码或配对码。",53,668,23,Muted,Body,-1,741);
       button(Study::FamilyStop,824,604,406,84,"断开连接",None,1,30);
     }else{
       bool opening=s.linkNote==Study::LinkOpening;
       frame(48,140,1184,385,28,Paper);
       sticker(14,1044,303,156);
       sticker(19,1112,363,68);
-      label("用手机查看学习报告",90,223,42,Ink,Heavy);
-      label("还可以校准时间，安装配套教材包或升级固件。",90,312,30,Ink,Body);
+      label("用手机设置学习计划",90,223,42,Ink,Heavy);
+      label("查看七天周报和错词，调整每日任务和学习时间。",90,312,30,Ink,Body);
       label("只允许一部手机连接，热点将在 10 分钟后关闭。",90,373,27,Muted);
       label("跟读录音始终保留在设备内存，不会发送到手机。",90,427,27,Muted);
       const char *msg=opening?"正在启动热点，请稍候…":

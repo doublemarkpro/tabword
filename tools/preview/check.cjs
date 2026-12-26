@@ -48,7 +48,7 @@ function checkEmbeddedBooks(){
     const view=p.locator('canvas');
     const captures=new Set();
     const selected=new Set(['home','center','books','card','pictures','lexicon','drill','exam','games',
-      'flip','boat','fish','pairs','beacon','island','island-dark','report','voice','games-dark']);
+      'flip','boat','fish','pairs','beacon','island','island-dark','report','voice','games-dark','family']);
     const capture=async name=>{
       if(!screens || !selected.has(name))return;
       assert(!captures.has(name),'Duplicate screenshot: '+name);
@@ -223,7 +223,7 @@ function checkEmbeddedBooks(){
       await back(23);
     }
     await back(10);await capture('center');await open(7,22,'island');await back(10);
-    await open(8,21);await tap(1048,612);await hardware();await back(10);
+    await open(8,21,'family');await tap(1048,612);await hardware();await back(10);
     await open(9,14);await tap(851,427);
     await tap(1110,593);
     const originalRecord=await state('3a');

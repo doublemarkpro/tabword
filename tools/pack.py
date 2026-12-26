@@ -35,7 +35,7 @@ stats={'kind':'ui','books':4}
 header.append(book_hashes())
 
 sc=Path(os.getenv('ISLE_SC_FONT','C:/Windows/Fonts/NotoSansSC-VF.ttf'))
-text=''.join(f.read_text('utf8') for f in (P/'src').iterdir() if f.suffix in ['.h','.cpp','.inc'] and f.name not in ['catalog.h','connect3.h','ota_key.h'])
+text=''.join(f.read_text('utf8') for f in (P/'src').iterdir() if f.suffix in ['.h','.cpp','.inc'] and f.name not in ['catalog.h','connect3.h','family_web.h','ota_key.h'])
 chars=set(chr(i) for i in range(32,127))|set(x for x in text if ord(x)>126)
 # Subset raster glyphs. Latin phonetic symbols use Noto Sans, CJK uses Noto Sans SC.
 def face(path,size,weight):

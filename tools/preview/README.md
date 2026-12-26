@@ -15,6 +15,17 @@
 
 浏览器使用独立的 `tabword-samples-` 存档前缀，各主题、各学员分别保存进度、生词、统计和手动备份。更换浏览器、移动文件、隐私模式或清除浏览器数据可能导致本地记录不可用。页面不会读写设备存档。
 
+## 家长中心演示
+
+下载 [Family-Center.html](../../preview/Family-Center.html) 后在浏览器打开。演示复用固件的家长网页，使用内存里的模拟学员，独立于单词机预览。可查看错词、打印周报、更改学习目标和每日限时。重新加载会还原演示，文件传输和校时只在实机提供。
+
+```sh
+node tools/preview/family.cjs
+node tools/preview/check_family.cjs --screens
+```
+
+第一条命令从 `src/family_web.h` 生成离线演示。第二条使用 Playwright 和 Chromium 核对手机布局、交互及打印效果，加上 `--screens` 可将图存到 `docs/phone/`。
+
 ## 本地构建
 
 在项目根目录使用 Node.js 20 或更新版本和 Zig 0.13.0 运行以下命令。构建本身无需 npm 依赖。编译器优先读取环境变量 `ZIG`，其次检查 `.work/deps/ziglang/` 和系统 PATH。

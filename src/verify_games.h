@@ -36,8 +36,13 @@ struct GameProbe {
   // including the JPEGs actually decoded on the P4. RLE pairs are LE 565.
   bool capture(const char* name){
     if(!shots)return true;
-    if(!trial || study.voiceRecording || (study.page!=isle::Games &&
-       study.page!=isle::GamePlay && study.page!=isle::Island && study.page!=isle::Center))return false;
+    if(!trial || study.voiceRecording)return false;
+    if(study.page==isle::FamilyLink){
+      // Only the hard-coded offline test card. Never copy a live access point.
+      if(strcmp(study.linkSSID,"WordIsle-DEMO") || strcmp(study.linkKey,"DEMOONLYABC234") ||
+         strcmp(study.linkAddress,"http://192.0.2.1") || strcmp(study.linkPin,"00123456"))return false;
+    }else if(study.page!=isle::Games && study.page!=isle::GamePlay &&
+             study.page!=isle::Island && study.page!=isle::Center && study.page!=isle::Rest)return false;
     auto *buf=(uint16_t*)isle::Storage::allocate(640*360*4);
     if(!buf)return false;
     size_t n=0;

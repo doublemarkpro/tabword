@@ -1,5 +1,5 @@
 #include "ota_key.h"
-constexpr uint32_t ReleaseID=30006;
+constexpr uint32_t ReleaseID=30101;
 bool verifySignature(const uint8_t *hash,const uint8_t *sig,size_t n){
   mbedtls_pk_context pk;mbedtls_pk_init(&pk);
   bool ok=mbedtls_pk_parse_public_key(&pk,OtaKey,sizeof OtaKey)==0 &&
@@ -15,7 +15,7 @@ bool installOTA(const uint8_t *bytes,size_t len){
   uint8_t hash[32];
   if(mbedtls_sha256(bytes,sig,hash,0)!=0 || !verifySignature(hash,bytes+sig,bytes[len-1]))return false;
   esp_ota_handle_t handle=0;
-  if(!history3.flush(true)||esp_ota_begin(dst,size,&handle)!=ESP_OK)return false;
+  if(!familyFlushTime()||!history3.flush(true)||esp_ota_begin(dst,size,&handle)!=ESP_OK)return false;
   if(esp_ota_write(handle,bytes,size)!=ESP_OK){esp_ota_abort(handle);return false;}
   return esp_ota_end(handle)==ESP_OK && esp_ota_set_boot_partition(dst)==ESP_OK;
 }

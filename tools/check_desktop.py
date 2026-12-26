@@ -1,4 +1,4 @@
-"""Compile and run desktop tests for the screen, games and headphone switch."""
+"""Run the games, audio, daily limit and parent API checks without a device."""
 import os
 from pathlib import Path
 import shutil
@@ -19,8 +19,11 @@ if Path(compiler).stem.lower() == "zig":
     cmd.extend(["cc", "-fno-rtti", "-fno-exceptions"])
 env = dict(os.environ, TMP=str(work), TEMP=str(work), TMPDIR=str(work),
            ZIG_LOCAL_CACHE_DIR=str(work / "zig-local"), ZIG_GLOBAL_CACHE_DIR=str(work / "zig-cache"))
-for name in ("headphones", "games"):
+for name in ("headphones", "games", "daily_limit", "family_data"):
     exe = work / (name + suffix)
     subprocess.run([*cmd, "-std=c++17", "-Wall", "-Wextra", "-O2", "-DISLE_TEST",
                     f"tests/{name}.cpp", "-o", str(exe)], env=env, cwd=root, check=True)
-    subprocess.run([str(exe)], env=env, cwd=root, check=True)
+    test = [str(exe)]
+    if name == "family_data":
+        test = [sys.executable, "tests/family_check.py", str(exe)]
+    subprocess.run(test, env=env, cwd=root, check=True)

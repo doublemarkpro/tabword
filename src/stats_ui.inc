@@ -1,11 +1,11 @@
-  void center(){
+void center(){
     heading("学习中心");
     snprintf(buf,sizeof buf,"%s   ·   学员 %d",Titles[active.id],s.profile+1);
     label(buf,353,54,25,Muted);
     snprintf(buf,sizeof buf,"今日新词  %d / %d     ·     %d 颗星",s.stats.learned,s.stats.target,int(s.stats.stars));
     label(buf,1228,54,25,Green,Heavy,1,525);
-    const char *name[]={"今日计划","单词总览","自选听写","错词本","单元考试","学习报告","趣味闯关","我的小岛","家长连接","学习档案"};
-    const char *note[]={"设置每日目标","点读与连读","范围和纸笔模式","按错误次数复习","综合测试与重做","趋势与学习日历","五种小游戏","星星与成就","同步教材和时间","切换学员与备份"};
+    const char *name[]={"今日计划","单词总览","自选听写","错词本","单元考试","学习报告","趣味闯关","我的小岛","家长中心","学习档案"};
+    const char *note[]={"设置每日目标","点读与连读","范围和纸笔模式","按错误次数复习","综合测试与重做","趋势与学习日历","五种小游戏","星星与成就","任务、错词与周报","切换学员与备份"};
     const int art[]={8,9,10,11,12,13,17,5,14,15};
     int ids[]={Study::DailyGoal,Study::OpenWords,Study::DrillCustom,Study::Mistakes,Study::Tests,
       Study::Overview,Study::Challenges,Study::MyIsland,Study::Family,Study::Accounts};
@@ -40,7 +40,7 @@
       bool avail=i==2?s.total(true)>0:i==3?s.errorCount()>0:true;
       button(avail?ids[i]:0,937,y-35,255,70,avail?(t&&n>=t?"继续练习":"去练习"):"暂时没有",None,avail?0:4,26);
     }
-    label(!s.today?"请在家长连接中校准日期":ready==goals?"今天的目标已完成，去我的小岛看看吧！":"每次调整 5 词，复习和听写可设为 0。",640,668,24,Muted,Body,0);
+    label(!s.today?"请在家长中心同步手机时间。":ready==goals?"今天的目标已完成，去我的小岛看看吧！":"新学目标不超过本册词数，其他目标可设为 0。",640,668,24,Muted,Body,0);
   }
   void errors(){
     heading("错词本");
@@ -97,7 +97,7 @@
       sticker(8,640,381,100);
       label("设备日期尚未校准",640,465,34,Ink,Heavy,0);
       label("请用手机同步时间，再查看学习趋势和打卡日历。",640,520,26,Muted,Body,0);
-      button(Study::Family,492,565,296,78,"家长连接",None,0,28);
+      button(Study::Family,492,565,296,78,"家长中心",None,0,28);
       return;
     }
     if(s.reportTab==0){
@@ -173,6 +173,19 @@
       button(Study::ResetConfirmation,735,554,222,84,"取消",None,1);
       button(ConfirmProfile,976,554,248,84,"确认");
     }else if(s.notice)label(s.notice==1?"操作已完成":"没有可用备份或存储失败",640,598,29,s.notice==1?Green:Coral,Heavy,0);
+  }
+  void restScreen(){
+    const auto &d=s.daily;
+    frame(138,60,1004,592,36,Paper);
+    if(d.clockOK)sticker(5,640,181,154);
+    else{dot(640,181,77,Pale);sticker(8,640,181,104);}
+    label(d.clockOK?"今天的学习时间已用完":"设备日期尚未校准",640,316,46,Ink,Heavy,0);
+    snprintf(buf,sizeof buf,"学员 %d   ·   今日已用 %u 分钟   ·   每日限时 %u 分钟",
+             s.profile+1,unsigned(d.seconds/60),unsigned(d.minutes));
+    label(buf,640,388,29,Green,Heavy,0,936);
+    label(d.clockOK?"先休息一下，明天再来吧！":"请在家长中心同步手机时间。",640,451,27,Muted,Body,0);
+    button(Study::Accounts,265,519,350,88,"切换学员",None,1,30);
+    button(Study::Family,665,519,350,88,"家长中心",None,0,30);
   }
   void missingCard(){
     sticker(27,640,148,128);label("等待教材",640,263,46,Ink,Heavy,0);

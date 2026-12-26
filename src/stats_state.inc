@@ -1,7 +1,20 @@
-  Stats3 stats;
+Stats3 stats;
   int profile=0,rankPage=0,reportTab=0,confirm=0,notice=0;
   bool slow=false,backupOK=false;
-  uint32_t activeMs=0;
+  DailyLimit daily;
+  bool timedLearning()const{
+    return page==Quiz || page==Detail || page==Spell || page==GamePlay ||
+           page==DrillRun || page==VoiceLab || page==Lexicon;
+  }
+  bool enforceRest(){
+    if(!daily.blocked()){
+      if(page!=Rest)return false;
+      page=Home;return true;
+    }
+    if(page==Rest || page==FamilyLink || page==Profiles || page==NoCard)return false;
+    dStop();voiceRequest=0;page=Rest;sound=Quiet;
+    return true;
+  }
   enum { OpenCenter=1100, DailyGoal, OpenWords, DrillCustom, Mistakes, Tests, Overview, Challenges, MyIsland, Family, Accounts, GoalDown=1120,GoalUp=1126,SmartPractice=1131,Graph,Calendar,Grades,ResetConfirmation,MakeCopy,RestoreCopy,UseProfile=1140,ErrorCard=1200 };
   int mastered3()const{
     int n=0;for(int i=0;i<active.count;i++){

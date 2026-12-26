@@ -5,9 +5,10 @@
 #include <string.h>
 #include "library.h"
 #include "stats3.h"
+#include "daily_limit.h"
 
 namespace isle {
-enum Page { Home, Units, Options, Shelf, Quiz, Detail, Spell, Done, Books, ManageShelf, Center, Plan, Errors, Report, Profiles, DrillHub, Lexicon, ExamHub, DrillRun, DrillResult, VoiceLab, FamilyLink, Island, Games, GamePlay, NoCard };
+enum Page { Home, Units, Options, Shelf, Quiz, Detail, Spell, Done, Books, ManageShelf, Center, Plan, Errors, Report, Profiles, DrillHub, Lexicon, ExamHub, DrillRun, DrillResult, VoiceLab, FamilyLink, Island, Games, GamePlay, NoCard, Rest };
 enum Mode { Course, Dictate, Saved, Due, Browse, BrowseError, ErrorsRound };
 enum Sound { Quiet, Word, Sentence, Stop };
 enum Action {
@@ -202,6 +203,11 @@ struct Study {
   void tap(int a) {
     sound=Quiet;
     if(page==NoCard)return;
+    if(page==Rest){
+      if(a==Family)beginFamily();
+      if(a==Accounts){confirm=notice=0;page=Profiles;}
+      return;
+    }
     if(page==VoiceLab||page==FamilyLink){voiceTap(a);return;}
     if(page>=Center && page<=Profiles){centerTap(a);return;}
     if(page>=DrillHub && page<=DrillResult){drillTap(a);return;}
