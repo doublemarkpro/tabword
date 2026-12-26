@@ -50,24 +50,45 @@ struct Storage {
   bool load(int slot,bool force=false){
     if(slot<0||slot>=TotalBooks)return false;
     if(slot==active.id && !force && active.raw)return true;
+    // Keep the running volume at a fixed address. Alternating differently
+    // sized allocations around the long-lived audio and Wi-Fi buffers used
+    // to split PSRAM into holes smaller than 3b, even with 20 MB free.
     uint8_t *next=nullptr;PackIndex *info=nullptr;
+    size_t size=0;
     {
       if(!library.mounted)return false;
       char file[48];path(file,slot);
       if(!SD.exists(file))path(file,slot,"bak");
       File f=SD.open(file,FILE_READ);
-      size_t size=f?f.size():0;
+      size=f?f.size():0;
       if(size>=sizeof(PackHeader)&&size<=PackLimit){
-        next=allocate(size);
+        next=allocate(buffer?size:PackLimit);
         info=new(std::nothrow) PackIndex;
       }
       if(!next||!info||!readAll(f,next,size)||!valid(next,size,slot,*info)){
+        Serial.printf("Course read failed slot=%d bytes=%u alloc=%d index=%d largest=%u\n",
+          slot,unsigned(size),next!=nullptr,info!=nullptr,unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)));
         free(next);delete info;library.failed=slot;library.counts[slot]=0;
         return false;
       }
     }
-    active=info->view;
-    free(buffer);delete index;buffer=next;index=info;
+    if(buffer){
+      // The card read, CRC and structural checks all complete before touching
+      // the active volume. Keep BOTH persistent allocations in their original
+      // places. Retaining the scratch index after freeing the staged book
+      // can split a 16 MB block into two pieces too small to open 3b.
+      memcpy(buffer,next,size);
+      free(next);
+      delete info;
+      if(!index->parse(buffer,size,slot)){
+        active=BookView{};
+        library.failed=slot;library.counts[slot]=0;return false;
+      }
+    }else{
+      buffer=next;
+      index=info;
+    }
+    active=index->view;
     return true;
   }
   // Never replace an unrelated file. A power loss between the two renames

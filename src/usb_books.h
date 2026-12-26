@@ -215,6 +215,7 @@ void panelTest(){
     pass,theme,light,changed,right,samples,(unsigned long)duration,shelf,drill,M5.Display.getBrightness());
 }
 #include "verify3.h"
+#include "verify_games.h"
 bool usbBooks(){
   static char line[86];static unsigned used=0;
   while(Serial.available()){
@@ -233,6 +234,8 @@ bool usbBooks(){
     else if(!strcmp(line,"WI2 SCAN")){store.scan(true);displayFrame();statusLine();}
     else if(!isle::active.raw && strncmp(line,"WI2 PUT ",8)!=0){Serial.println("WI2 ERROR NO_BOOK");}
     else if(!strcmp(line,"WI2 V3"))test3();
+    else if(!strcmp(line,"WI2 STATE"))verifyStudyFile();
+    else if(sscanf(line,"WI2 PLAY %u %u %u",&id,&len,&hash)==3)testGame(id,len,hash);
     else if(sscanf(line,"WI2 SIGN %u %u",&id,&len)==2)verifyInstalled3(id,len);
     else if(!strcmp(line,"WI2 CODEC")||!strcmp(line,"WI2 RADIO")){
       trial=true;

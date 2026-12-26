@@ -1,5 +1,5 @@
 #include "ota_key.h"
-constexpr uint32_t ReleaseID=30002;
+constexpr uint32_t ReleaseID=30006;
 bool verifySignature(const uint8_t *hash,const uint8_t *sig,size_t n){
   mbedtls_pk_context pk;mbedtls_pk_init(&pk);
   bool ok=mbedtls_pk_parse_public_key(&pk,OtaKey,sizeof OtaKey)==0 &&
