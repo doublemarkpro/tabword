@@ -45,7 +45,7 @@
       frame(x,y,582,127,18);
       image(c.image,x+14,y+14,99,99,12,Paper);
       label(c.word,x+132,y+42,34,Ink,Title,-1,327);
-      int unitWidth=label(active.number(c.unit),x+459,y+88,21,Green,Heavy,1,105);
+      int unitWidth=label(active.tab(c.unit),x+459,y+88,21,Green,Heavy,1,105);
       label(c.zh,x+132,y+88,25,Muted,Body,-1,315-unitWidth);
       zone(x,y,475,127,OpenCard+i);
 
@@ -67,13 +67,13 @@
     snprintf(buf,sizeof buf,"已收藏 %d 词",s.total());
     label(buf,967,53,25,Green,Heavy,1,195);
     button(FinishShelf,1000,16,232,74,"完成",Tick);
-    // Equal-width tabs keep all units in the selected book accessible.
+    // Equal-width tabs keep Welcome, the six units and the optional extra accessible.
     for(int u=0;u<active.lessons;u++){
       const int x=48+1196*u/active.lessons,w=48+1196*(u+1)/active.lessons-12-x;
       const bool selected=unit==u;
       if(selected) rect(x,124,w,65,Green,18);
       else frame(x,124,w,65,18);
-      label(active.number(u),x+w/2,156,26,selected?OnAccent:Ink,Heavy,0,w-17);
+      label(active.tab(u),x+w/2,156,26,selected?OnAccent:Ink,Heavy,0,w-17);
       zone(x,124,w,65,ShelfUnit+u);
     }
     for(int k=0;k<PerPage;k++){

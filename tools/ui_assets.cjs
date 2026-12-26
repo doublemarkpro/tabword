@@ -12,14 +12,16 @@ const tables=[
 // path a single 565+A8 blit even on game pages with many copies of a sprite.
 const sheets=[
   ['island-games',[0,320,620,920,1254],[0,321,632,937,1254]],
-  ['island-tools',[0,315,620,940,1254],[0,318,634,934,1254]]
+  ['island-tools',[0,315,620,940,1254],[0,318,634,934,1254]],
+  ['island-actions',[0,418,815,1254],[0,439,836,1254]]
 ];
 const sizes=[
  [66,81,138],[66,82,84,108,124,126,138],[54,66,86,138],[66,138],
  [66,138,150,154],[84,104,108,138,150,154],[84,150,164],[37,44,46,47,52,57,84],
  [100,104],[48,104],[48,104],[48,104],[104],[104],[42,76,104,156],[104],
  [40,52],[82,104],[54],[54,68],[82,116],[82,116],[116],[110],
- [42],[54],[48,82],[46,128],[82],[82],[82],[82]
+ [42],[54],[48,82],[46,128],[82],[82],[82],[82],
+ [48],[42,54],[48],[46],[48],[44],[62],[62],[198]
 ];
 const stickers=[],files=[],tiles=[],chunks=[];let offset=0;
 const hash=buf=>crypto.createHash('sha256').update(buf).digest('hex');
@@ -70,8 +72,14 @@ async function append(source,width,height){
     const sheet=read(name+'.png');
     const {data,info}=await sheet.clone().raw().toBuffer({resolveWithObject:true});
     assert.deepEqual([info.width,info.height,info.channels],[1254,1254,4]);
-    for(let i=0;i<16;i++){
-      const col=i%4,row=i>>2,slot=stickers.length;
+    const colsPerRow=cols.length-1;
+    // A faint matte on the action sheet would form boxes on dark surfaces.
+    const actions=name==='island-actions';
+    if(actions)for(let p=3;p<data.length;p+=4)
+      data[p]=Math.max(0,Math.round((data[p]-80)*255/175));
+    const source=actions?sharp(data,{raw:info}):sheet;
+    for(let i=0;i<colsPerRow*(rows.length-1);i++){
+      const col=i%colsPerRow,row=Math.floor(i/colsPerRow),slot=stickers.length;
       const x0=cols[col],x1=cols[col+1],y0=rows[row],y1=rows[row+1];
       let l=x1,t=y1,r=x0,b=y0,opaque=0;
       for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
@@ -85,10 +93,10 @@ async function append(source,width,height){
       const left=Math.max(x0,l-2),top=Math.max(y0,t-2);
       const area={left,top,width:Math.min(x1,r+3)-left,height:Math.min(y1,b+3)-top};
       stickers.push([tiles.length,sizes[slot].length]);
-      for(const side of sizes[slot])await append(sheet.clone().extract(area),side,side);
+      for(const side of sizes[slot])await append(source.clone().extract(area),side,side);
     }
   }
-  assert.equal(stickers.length,32);
+  assert.equal(stickers.length,sizes.length);
   const bin=Buffer.concat(chunks);
   fs.writeFileSync(path.join(root,'tiles.bin'),bin);
   fs.writeFileSync(path.join(root,'tiles.json'),JSON.stringify({files,tiles,stickers,sha256:hash(bin)},null,1)+'\n');

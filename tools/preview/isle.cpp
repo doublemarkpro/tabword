@@ -15,7 +15,7 @@ extern "C" void *memset(void *to,int v,size_t n) {
 extern "C" {
   __attribute__((import_module("env"),import_name("photo"))) void photo(uint32_t,uint32_t,int,int,int,int);
   __attribute__((import_module("env"),import_name("play"))) void play(const int16_t*,int,int,int);
-  __attribute__((import_module("env"),import_name("save"))) int save(int slot,unsigned settings);
+  __attribute__((import_module("env"),import_name("save"))) int save(int slot,unsigned settings,int onlyRecord);
   __attribute__((import_module("env"),import_name("backup"))) int backup(int slot,int restore);
 }
 #define EX(name) extern "C" __attribute__((export_name(#name)))
@@ -43,12 +43,26 @@ EX(profile) int profile() {return ui.s.profile;}
 EX(version) uint32_t version() {return Version;}
 EX(page) int page() {return ui.s.page;}
 EX(volume) int volume() {return active.id;}
+EX(panelOff) int panelOff() {return ui.s.page==Locked && ui.s.guard.backlightOff;}
 EX(layout) uint32_t layout(int slot) {return packs[slot].view.layout;}
 EX(lessons) int lessons() {return active.lessons;}
 EX(light) int light() {return ui.s.p.light;}
 EX(darkMode) int darkMode() {return ui.s.dark;}
 EX(setDay) void setDay(int day) {ui.s.today=day;ui.s.rollDay();}
-EX(render) void render() {ui.theme(ui.s.dark);ui.render();}
+EX(render) void render() {
+  if(panelOff()){
+    ui.nh=0;
+    memset(pixels,0,sizeof pixels);
+    return;
+  }
+  if(ui.s.page==Books)for(int i=0;i<TotalBooks;i++){
+    int n=0;
+    const auto &p=records[ui.s.profile*TotalBooks+i];
+    for(int j=0;j<library.counts[i];j++)n+=p.rec[j].seen;
+    library.studied[i]=n;
+  }
+  ui.theme(ui.s.dark);ui.render();
+}
 EX(hit) int hit(int x,int y) {return ui.action(x,y);}
 static uint32_t sum32(const uint8_t *p,size_t n) {
   uint32_t table[256];
@@ -61,22 +75,36 @@ static uint32_t sum32(const uint8_t *p,size_t n) {
   while(n--)c=table[(c^*p++)&255]^(c>>8);
   return ~c;
 }
-EX(scan) int scan() {
-  if(sum32(data,BookBytes)!=BookCRC)return 0;
-  size_t off=BookBytes;
-  for(int n=0;n<TotalBooks;n++){
-    off=(off+3)&~size_t(3);
-    if(off+sizeof(PackHeader)>sizeof data)return 0;
-    auto raw=data+off;
-    auto &h=*reinterpret_cast<const PackHeader*>(raw);
-    if(!h.plausible(n,h.bytes)||h.bytes>sizeof data-off||sum32(raw+16,h.bytes-16)!=h.crc||
-       !packs[n].parse(raw,h.bytes,n))return 0;
-    library.counts[n]=h.count;
-    off+=h.bytes;
+// Stage 0 validates the UI blob, then each stage verifies exactly one volume.
+// Startup is synchronous. A manual rescan yields a frame between stages.
+EX(scanPart) int scanPart(int part) {
+  static size_t off=0;
+  static int next=0;
+  if(part==0){
+    library.mounted=false;
+    next=0;off=BookBytes;
+    if(off>sizeof data || sum32(data,off)!=BookCRC)return 0;
+    next=1;return 1;
   }
+  if(part<1 || part>TotalBooks || part!=next)return 0;
+  const int n=part-1;
+  off=(off+3)&~size_t(3);
+  if(off+sizeof(PackHeader)>sizeof data)return 0;
+  auto raw=data+off;
+  const auto &h=*reinterpret_cast<const PackHeader*>(raw);
+  if(!h.plausible(n,h.bytes)||h.bytes>sizeof data-off||sum32(raw+16,h.bytes-16)!=h.crc||
+     !packs[n].parse(raw,h.bytes,n))return 0;
+  library.counts[n]=h.count;
+  off+=h.bytes;++next;
+  if(part!=TotalBooks)return 1;
   library.mounted=(off==sizeof data);
   return library.mounted;
 }
+EX(scan) int scan() {
+  for(int part=0;part<=TotalBooks;part++)if(!scanPart(part))return 0;
+  return 1;
+}
+EX(checkMeter) void checkMeter(int percent){ui.checkMeter(percent);}
 static unsigned packedSettings() {
   const auto &p=ui.s.p;
   return p.volume|(p.light<<8)|(p.automatic<<16)|(p.chinese<<17)|(ui.s.dark<<18);
@@ -99,13 +127,13 @@ static void selectBook(int slot) {
     ui.s.dark=(common>>18)&1;
   } else common=packedSettings();
 }
-static void persist() {
+static void persist(bool onlyRecord=false) {
   auto &s=ui.s;
   int index=s.profile*TotalBooks+active.id;
   records[index]=s.p;
   histories[index]=s.stats;
   if(s.page==Options)common=packedSettings();
-  s.storage=save(index,common);
+  s.storage=save(index,common,onlyRecord);
   s.dirty=false;
 }
 EX(init) void init(unsigned seed,int day,int storage,int audio,int slot,unsigned settings,int pupil) {
@@ -139,6 +167,44 @@ static void loadProfile() {
     }
   }
   s.notice=ok?1:2;
+}
+// Keep this undo point in memory only. Restoring the calendar, goals or
+// daily counters could undo a date change while the result was displayed.
+struct LearningSnapshot {
+  Progress p;
+  Word3 words[Count];
+  void capture(const Study &s){
+    p=s.p;
+    memcpy(words,s.stats.words,sizeof words);
+  }
+  void restore(Study &s)const{
+    s.p=p;
+    memcpy(s.stats.words,words,sizeof words);
+  }
+};
+static LearningSnapshot beforeClear;
+static int undoOwner=-1;
+static void confirmClear(){
+  auto &s=ui.s;
+  const int index=s.profile*TotalBooks+active.id;
+  const int a=s.confirm;
+  const bool undo=a==Study::UndoClear;
+  if(undo ? (undoOwner!=index || !s.undoOffered()) : !s.canClear(a))return;
+  LearningSnapshot previous;
+  previous.capture(s);
+  if(undo)beforeClear.restore(s);
+  else if(!s.clearLearning(a))return;
+  persist(true);
+  if(!s.storage){
+    previous.restore(s);
+    records[index]=s.p;
+    histories[index]=s.stats;
+  }else if(undo)undoOwner=-1;
+  else {
+    beforeClear=previous;
+    undoOwner=index;
+  }
+  s.finishClear(a,s.storage);
 }
 static int dispatch() {
   auto &s=ui.s;
@@ -199,8 +265,9 @@ static int act(int a) {
   if(!a || !enabled) return 0;
   lastInput=lastTick;
   auto &s=ui.s;
-  if(a==RefreshBooks)return scan()?2:0;
+  if(a==RefreshBooks)return 2;
   if(a==ConfirmProfile && s.page==Profiles){loadProfile();return 1;}
+  if(a==ConfirmProfile && s.page==ProgressHub){confirmClear();return 1;}
   if(a>=ChooseBook&&a<ChooseBook+TotalBooks){
     play(nullptr,0,0,0);
     persist();
@@ -210,10 +277,21 @@ static int act(int a) {
     return 1;
   }
   s.tap(a);
+  if(!s.undoOffered())undoOwner=-1;
+  if(s.page==Locked)s.guard.panelInput(lastTick,0,false); // Click arrives on release.
   return dispatch();
+}
+EX(hold) int hold(uint32_t now,int count,int id,int fresh,int x,int y){
+  auto &s=ui.s;
+  if(s.page!=Locked)return 0;
+  const bool wasOff=s.guard.backlightOff;
+  const bool accept=s.guard.panelInput(now,count,fresh);
+  const bool change=accept && s.touchGuard(now,count,id,fresh,ui.action(x,y)==UnlockScreen);
+  return change || wasOff!=s.guard.backlightOff;
 }
 EX(touch) int touch(int x,int y) {return act(hit(x,y));}
 EX(key) int key(int k) {
+  if(ui.s.page==Locked)return 0;
   if(k==27) return act(Back);
   if(k==8) return act(Erase);
   if(k==32) return act(Replay)||act(Study::GListen)||act(Study::VoiceModel);
@@ -229,11 +307,12 @@ EX(key) int key(int k) {
   }
   if(ui.s.page==ManageShelf){
     if(k==13)return act(FinishShelf);
-    if(k>='1'&&k<='8')return act(ShelfUnit+k-'1');
+    if(k>='1'&&k<'1'+active.lessons)return act(ShelfUnit+k-'1');
     return 0;
   }
   if(k==13) return act(Check)||act(Again)||act(Advance)||act(More)||act(StudyNow)||act(Study::DBegin);
-  if(k>='1' && k<='8') return act((ui.s.page==Units?Pick:ui.s.page==Books?ChooseBook:Choice)+k-'1');
+  if(ui.s.page==Units && k>='1' && k<'1'+active.lessons)return act(Pick+k-'1');
+  if(k>='1' && k<='4') return act((ui.s.page==Books?ChooseBook:Choice)+k-'1');
   if(k=='b' && (ui.s.page==Home||ui.s.page==Units))return act(BookList);
   if(k>='a' && k<='z') {
     if((ui.s.page==Quiz||ui.s.page==DrillRun) && k<='d' && act(Choice+k-'a')) return 1;

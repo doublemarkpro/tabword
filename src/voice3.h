@@ -62,10 +62,7 @@ struct VoiceSession {
   void restore(){
     if(mic){M5.Mic.end();mic=false;}
     study.voiceRecording=false;
-    const bool ok=M5.Speaker.begin();
-    monitorOutput=ok;
-    study.audio=ok&&pcm[0]&&pcm[1]&&pcm[2];
-    if(ok){M5.Speaker.setVolume(0);routeAudio(true);}
+    output.start();
   }
   void halt(){
     if(!playing)return;
@@ -73,7 +70,7 @@ struct VoiceSession {
     uint32_t t=millis();
     while(M5.Speaker.isPlaying(0)&&millis()-t<100)delay(1);
     // Never reuse a DMA source if a stalled output worker is still reading.
-    if(M5.Speaker.isPlaying(0)){M5.Speaker.end();restore();}
+    if(M5.Speaker.isPlaying(0)){output.stopDriver();restore();}
     playing=false;
   }
   void forget(){
@@ -111,8 +108,7 @@ struct VoiceSession {
     int n=mine?takeN:modelN;
     routeAudio(true);
     if(!study.playbackVolume()){study.voiceNote=S::VMuted;return;}
-    if(!n || !samples || !study.audio || !headphones.ready() ||
-       !M5.Speaker.playRaw(samples,n,Rate,false,1,0,true)){
+    if(!n || !samples || !output.play(samples,n,Rate)){
       study.voiceNote=S::VError;return;
     }
     playing=true;
@@ -129,8 +125,7 @@ struct VoiceSession {
     memset(study.ownWave,0,sizeof study.ownWave);
     limit=study.voiceSentence?Chunks:27;
     study.recordLimitMs=limit*Chunk/16;
-    monitorOutput=false;
-    M5.Speaker.stop(0);M5.Speaker.end();
+    output.stopDriver();
     M5.Mic.setSampleRate(Rate);
     mic=true;
     if(!M5.Mic.begin()){restore();study.voiceNote=S::VError;return;}
@@ -191,8 +186,7 @@ bool voiceProbe(){
   using S=isle::Study;
   if(!trial || !study.audio || voiceSession.mic || voiceSession.model ||
      familyServer.running || M5.Mic.isRecording())return false;
-  monitorOutput=false;
-  M5.Speaker.stop(0);M5.Speaker.end();
+  output.stopDriver();
   M5.Mic.setSampleRate(V::Rate);
   bool ok=M5.Mic.begin() && !M5.Mic.isRecording();
   M5.Mic.end();

@@ -21,7 +21,7 @@ struct GameProbe {
   }
   bool panel(){
     for(int y=11;y<720;y+=41)for(int x=13;x<1280;x+=37){
-      if(M5.Display.readPixel(x,y)!=canvas.readPixel(x,y))++mismatch;
+      if(screen.pixel(x,y)!=canvas.readPixel(x,y))++mismatch;
       ++samples;
     }
     ++frames;
@@ -42,13 +42,16 @@ struct GameProbe {
       if(strcmp(study.linkSSID,"WordIsle-DEMO") || strcmp(study.linkKey,"DEMOONLYABC234") ||
          strcmp(study.linkAddress,"http://192.0.2.1") || strcmp(study.linkPin,"00123456"))return false;
     }else if(study.page!=isle::Games && study.page!=isle::GamePlay &&
-             study.page!=isle::Island && study.page!=isle::Center && study.page!=isle::Rest)return false;
+             study.page!=isle::Island && study.page!=isle::Center && study.page!=isle::Rest &&
+             study.page!=isle::Home && study.page!=isle::Options && study.page!=isle::Locked &&
+             study.page!=isle::Quiz && study.page!=isle::Detail && study.page!=isle::Spell &&
+             study.page!=isle::Books && study.page!=isle::ProgressHub)return false;
     auto *buf=(uint16_t*)isle::Storage::allocate(640*360*4);
     if(!buf)return false;
     size_t n=0;
     for(int y=0;y<720;y+=2){
       for(int x=0;x<1280;x+=2){
-        uint16_t c=M5.Display.readPixel(x,y);
+        uint16_t c=screen.pixel(x,y);
         if(n && buf[n-1]==c && buf[n-2]<65535)++buf[n-2];
         else{buf[n++]=1;buf[n++]=c;}
       }
@@ -136,7 +139,7 @@ struct GameProbe {
     earned=g.earned;
     PROBE(g.phase==S::GDone&&g.done()&&g.reported==(1u<<questions)-1);
     PROBE(study.stats.total==unsigned(questions)&&earned==questions-int(night)&&study.stats.stars==unsigned(earned));
-    PROBE(!study.p.lesson[unit]&&!study.p.drill[unit]&&panel());
+    PROBE(!study.p.cursor(false,unit)&&!study.p.cursor(true,unit)&&panel());
     if(kind==S::GBeacon)PROBE(capture("result"));
     if(night){
       PROBE(press(S::GRestart)&&g.solved==0&&g.earned==0&&g.reported==0&&panel());

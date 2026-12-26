@@ -32,7 +32,7 @@ function loadBook() {
     new Uint8Array(heap,api.book()+offset,chunk.length).set(chunk);
     offset+=chunk.length;
   }
-  if(!api.scan())throw Error('Invalid Word Isle material');
+  if(!api.scan())throw Error('Invalid Tabword sample');
   return new Uint8Array(heap,api.book(),offset);
 }
 const frame=new Uint16Array(heap,api.frame(),W*H);
@@ -79,18 +79,39 @@ try {
     }
   }
 } catch { storage=false; }
-function save(i,common) {
+function save(i,common,onlyRecord) {
+  // Clearing progress and undoing it must keep the per-word history and
+  // the lesson cursors together, even when localStorage rejects a write.
+  const rollback=[];
   try {
     const key=keys[i],old=localStorage.getItem(key),history=localStorage.getItem(key+'-stats');
     const p=btoa(String.fromCharCode(...progress[i])),h=btoa(String.fromCharCode(...stats[i]));
-    if(old && (old!==p || history!==h))localStorage.setItem(key+'-previous',JSON.stringify([old,history]));
-    localStorage.setItem(key,p);localStorage.setItem(key+'-stats',h);
-    localStorage.setItem(prefix+'-current',String(i%4));
-    localStorage.setItem(prefix+'-pupil',String(i>>2));
-    if(common)localStorage.setItem(prefix+'-settings',String(common));
+    const write=(k,value)=>{
+      const was=onlyRecord?localStorage.getItem(k):null;
+      localStorage.setItem(k,value);
+      if(onlyRecord){
+        rollback.push([k,was]);
+        if(localStorage.getItem(k)!==value)throw Error('Incomplete record');
+      }
+    };
+    if(old && (old!==p || history!==h))write(key+'-previous',JSON.stringify([old,history]));
+    write(key,p);write(key+'-stats',h);
+    if(!onlyRecord){
+      localStorage.setItem(prefix+'-current',String(i%ids.length));
+      localStorage.setItem(prefix+'-pupil',String(Math.floor(i/ids.length)));
+      if(common)localStorage.setItem(prefix+'-settings',String(common));
+    }
     storage=true;
   }
-  catch {storage=false;}
+  catch {
+    for(const [k,was] of rollback.reverse()){
+      try {
+        if(was===null)localStorage.removeItem(k);
+        else localStorage.setItem(k,was);
+      } catch { /* Storage permissions can change during a write. */ }
+    }
+    storage=false;
+  }
   return +storage;
 }
 function day() {
@@ -172,50 +193,95 @@ const instructions=[
   '点击进入游戏 · Esc 返回学习中心',
   '按 1–5 进入游戏 · Esc 返回学习中心',
   '点击作答 · 空格重听 · Enter 继续 · Esc 返回游戏列表',
-  '四册教材已内嵌 · 点击重新读卡以校验'
+  '四册样例已内嵌 · 点击重新读卡以校验',
+  '今天的学习已结束',
+  '长按解锁按钮 1.5 秒 · 提前松开或移开可取消 · 10 秒无操作自动灭屏',
+  '仅管理当前学员的本册进度 · 清除后可在结果页撤销 · Esc 返回'
 ];
-async function draw() {
+function paint(){
+  for(let i=0;i<frame.length;i++)out[i]=rgb[frame[i]];
+  ctx.putImageData(image,0,0);
+}
+function guidance(){
+  if(api.panelOff())return '已锁屏 · 轻触屏幕唤醒，松开后再长按解锁';
+  return instructions[api.page()]||'按 1–'+api.lessons()+' 选单元 · B 切换教材 · Esc 返回';
+}
+async function draw(recheck=false) {
   if(busy) return;
   busy=true;
   canvas.setAttribute('aria-busy','true');
   try {
+    if(recheck){
+      const count=ids.length+1;
+      for(let n=0;n<=count;n++){
+        if(n && !api.scanPart(n-1))throw Error('Invalid embedded material: '+(ids[n-2]||'ui'));
+        const percent=Math.floor(100*n/count);
+        api.checkMeter(percent);paint();
+        canvas.dataset.checking=String(percent);
+        $('footer span').textContent='正在检查教材 · '+percent+'%';
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+      }
+    }
     while(true) {
       pending=[];api.render();
       if(!pending.length) break;
       await Promise.all(pending);
     }
-    for(let i=0;i<frame.length;i++) out[i]=rgb[frame[i]];
-    ctx.putImageData(image,0,0);
+    paint();
     canvas.style.filter='brightness('+(0.5+api.light()/320)+')';
     document.documentElement.dataset.theme=api.darkMode()?'dark':'light';
     canvas.dataset.page=api.page();
     canvas.dataset.book=ids[api.volume()];
+    canvas.dataset.panel=api.panelOff()?'off':'on';
     canvas.dataset.profile=api.profile()+1;
-    $('footer span').textContent=instructions[api.page()]||'按 1–'+api.lessons()+' 选单元 · B 切换教材 · Esc 返回';
+    $('footer span').textContent=(recheck?'四册样例已重新校验 · ':'')+guidance();
     status.hidden=true;
   } catch(e) {failed(e);}
-  finally {busy=false;canvas.removeAttribute('aria-busy');}
+  finally {busy=false;delete canvas.dataset.checking;canvas.removeAttribute('aria-busy');}
 }
 function xy(e) {
   const r=canvas.getBoundingClientRect();
   return [Math.floor((e.clientX-r.left)*W/r.width),Math.floor((e.clientY-r.top)*H/r.height)];
 }
 function input(action,...args) {
-  if(busy) return;
+  if(busy || api.page()===27) return;
   try {unlock();} catch(e) {console.warn(e);}
   api.setDay(day());
   const result=action(...args);
   if(result){
-    draw();
-    if(result===2)$('footer span').textContent='四册教材已重新校验 · 按 1–4 选择 · Esc 返回';
+    draw(result===2);
     if(result===3){
       $('#hardware p').textContent=api.page()===20?'跟读录音和对比需要 Tab5 实机。预览中可以切换单词、例句并播放示范。':'开启家长热点及网络同步需要 Tab5 实机。离线预览只使用内嵌教材。';
       $('#hardware').showModal();
     }
   }
 }
-canvas.addEventListener('pointermove',e=>canvas.style.cursor=api.hit(...xy(e))?'pointer':'default');
-canvas.addEventListener('click',e=>{canvas.focus({preventScroll:true});input(api.touch,...xy(e));});
+canvas.addEventListener('pointermove',e=>canvas.style.cursor=api.panelOff()||api.hit(...xy(e))?'pointer':'default');
+const fingers=new Map();
+let blockClick=false;
+function hold(fresh=false){
+  if(api.page()!==27||busy)return;
+  const [id,[x,y]]=fingers.entries().next().value||[-1,[-1,-1]];
+  if(api.hold(Math.floor(performance.now()),fingers.size,id,+fresh,x,y))draw();
+}
+canvas.addEventListener('pointerdown',e=>{
+  if(api.page()!==27){blockClick=fingers.size>0;return}
+  blockClick=true;
+  canvas.setPointerCapture(e.pointerId);
+  fingers.set(e.pointerId,xy(e));hold(true);
+});
+canvas.addEventListener('pointermove',e=>{
+  if(fingers.has(e.pointerId)){fingers.set(e.pointerId,xy(e));hold()}
+});
+for(const event of ['pointerup','pointercancel','lostpointercapture']){
+  canvas.addEventListener(event,e=>{if(fingers.delete(e.pointerId))hold()});
+}
+window.addEventListener('blur',()=>{fingers.clear();hold()});
+setInterval(()=>{if(api.page()===27 && (fingers.size || !api.panelOff()))hold()},32);
+canvas.addEventListener('click',e=>{
+  canvas.focus({preventScroll:true});
+  if(!blockClick && api.page()!==27)input(api.touch,...xy(e));
+});
 document.addEventListener('keydown',e=>{
   if($('dialog[open]')||e.altKey||e.ctrlKey||e.metaKey||e.target.tagName==='BUTTON'||e.isComposing) return;
   const k=e.key.toLowerCase();

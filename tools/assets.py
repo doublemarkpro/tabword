@@ -3,6 +3,9 @@ import os
 
 Import("env")  # noqa: F821  (provided by SCons)
 
+# Interpose only the DPI allocator, not M5GFX panel / power initialization.
+env.Append(LINKFLAGS=["-Wl,--wrap=esp_lcd_new_panel_dpi"])
+
 # GCC does not report .incbin inputs in its dependency file.
 env.Depends("$BUILD_DIR/src/assets.S.o", "$PROJECT_DIR/data/book.bin")
 

@@ -1,11 +1,11 @@
 {
   "kind": "ui",
   "books": 4,
-  "font_bytes": 2416635,
-  "glyphs": 539,
-  "ui_bytes": 3150153,
-  "ui_tiles": 126,
-  "bytes": 5646542,
-  "sha256": "720140c753c6b4608c982a73fda4f6537f9cc9e03f53b3fb3a74795eb3f87c2b",
-  "crc32": "143f60e2"
+  "font_bytes": 2438819,
+  "glyphs": 544,
+  "ui_bytes": 3321159,
+  "ui_tiles": 136,
+  "bytes": 5839732,
+  "sha256": "64c6d419c2d71c75e38321455beebc4de8b23ff4957c54994598f63ff7d6d774",
+  "crc32": "260c6add"
 }

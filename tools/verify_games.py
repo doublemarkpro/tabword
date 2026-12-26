@@ -1,11 +1,12 @@
-"""Repeat the Tab5 game or parent-center probes without installing anything.
+"""Repeat the Tab5 game, interface or parent-center probes without installing anything.
 
 Start at the Word Isle home screen. Use the matching sample books on the SD card.
 By default the ten isolated trial rounds return counters only. --frames DIR
 requests 18 sampled game frames and creates a new output directory.
 --parent-only runs the offline parent-center probe instead. Its four test
 screens always arrive over USB and are saved only when --frames is given.
-Both commands use a temporary pupil. The QR codes contain synthetic data.
+--ui-only runs the 3.2.1 UI probe and returns eighteen fixed screenshots.
+All commands use a temporary pupil. The QR codes contain synthetic data.
 """
 import argparse
 from pathlib import Path
@@ -16,6 +17,7 @@ import zlib
 from sync import connect
 
 GAMES = ('flip', 'boat', 'fish', 'pairs', 'beacon')
+TUNE = ('home', 'lock', 'lock-start', 'lock-part', 'settings', 'books', 'check', 'loading', 'quiz', 'detail', 'spelling', 'progress', 'confirm-unit', 'cleared', 'confirm-book', 'restored', 'night', 'lock-night')
 PARENT = ('qr-day', 'qr-night', 'rest', 'clock-rest')
 
 
@@ -56,7 +58,7 @@ def inspect(port, command, shots=(), frames=None):
     """Accept only the requested trial frames. Keep INFO and STATE private."""
     name = command.split()[0]
     port.write(('WI2 ' + command + '\n').encode('ascii'))
-    end = time.monotonic() + (180 if name in ('PLAY', 'PARENT') else 40)
+    end = time.monotonic() + (180 if name in ('PLAY', 'PARENT', 'TUNE') else 40)
     received = 0
     while time.monotonic() < end:
         line = port.readline().decode('ascii', 'replace').strip()
@@ -115,7 +117,9 @@ def parent(port, frames):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port')
-    parser.add_argument('--parent-only', action='store_true', help='Test the offline parent center only')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--ui-only', action='store_true', help='Test the lock, book selection and word transitions')
+    mode.add_argument('--parent-only', action='store_true', help='Test the offline parent center only')
     parser.add_argument('--frames', type=Path, help='New directory for trial screenshots')
     args = parser.parse_args()
     with connect(args.port) as port:
@@ -123,7 +127,15 @@ def main():
         original = state(port)
         if args.frames is not None:
             args.frames.mkdir(parents=True, exist_ok=False)
-        if args.parent_only:
+        if args.ui_only:
+            f = inspect(port, 'TUNE', [(stage, stage) for stage in TUNE], args.frames)
+            require(f['pass'] == '1' and f['line'] == '0' and int(f['missed']) == 0 and
+                    int(f['pixels']) == 630*int(f['frames']) > 0, 'UI probe failed')
+            pwm = [int(value) for value in f['pwm'].split(',')]
+            require(f['reset_undo']==f['off_wake_hold']=='1' and pwm[0]>0 and pwm==[pwm[0],0,pwm[0],0,0],
+                    'Backlight did not turn off, wake at the original brightness, and turn off again')
+            require(state(port) == original, 'Progress or statistics changed')
+        elif args.parent_only:
             parent(port, args.frames)
             require(state(port) == original, 'Progress or statistics changed')
         else:
@@ -135,6 +147,8 @@ def main():
         keys = 'sd counts active unit saved seen volume dark light hpvol'.split()
         require(all(initial[k] == after[k] for k in keys), 'Book or settings changed')
     probe = 'four parent-center screens' if args.parent_only else 'ten trial rounds'
+    if args.ui_only:
+        probe = 'eighteen UI screens'
     print('Verified ' + probe + ' and restored state.')
 
 

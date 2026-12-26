@@ -64,7 +64,7 @@ raster('serif',84,700,[chr(i) for i in range(32,127)],serif=True)
 stats.update(font_bytes=len(data)-start,glyphs=len(chars))
 atlas=read('ui/tiles.json')
 raw=(D/'ui/tiles.bin').read_bytes()
-assert sha(raw)==atlas['sha256'] and len(atlas['stickers'])==32 and len(atlas['tiles'])>52
+assert sha(raw)==atlas['sha256'] and len(atlas['stickers'])==41 and len(atlas['tiles'])>52
 for item in atlas['files']:
     assert sha((D/'ui'/item['filename']).read_bytes())==item['sha256'],'Re-run node tools/ui_assets.cjs'
 base=append(raw)

@@ -28,11 +28,12 @@ python tools/package.py
 在装有配套示例词包的 Tab5 上回到首页。先关闭串口监视器，再选择要测的功能。以下命令使用临时学员，检查结束后核对原有档案和设置。测试期间请勿点按屏幕。
 
 ```sh
+python tools/verify_games.py --port COM3 --ui-only --frames .work/ui-frames
 python tools/verify_games.py --port COM3 --parent-only --frames .work/parent-frames
 python tools/verify_games.py --port COM3 --frames .work/game-frames
 ```
 
-第一条适用于 3.1.0，检查家长中心、扫码页、学习到时和校时提醒，输出 4 张图。测试只用演示凭据，不开启真实热点。第二条运行五款游戏各两局，输出 18 张图。输出目录必须是新目录。省略 `--frames` 及其路径可只运行检查。
+第一条检查锁屏背光、读卡和学习页，以及单元与整册清除和撤销，输出 18 张图。第二条检查家长中心、扫码页、学习到时和校时提醒，输出 4 张图。测试只用演示凭据，不开启真实热点。第三条运行五款游戏各两局，输出 18 张图。输出目录必须是新目录。省略 `--frames` 及其路径可只运行检查。
 
 测试工具核对图像长度、CRC32 和显示采样。实机端需另行确认实体手机连接、音质和手动操作体验。参见[家长中心指南](family.md)及[验证记录](verification.md)。
 

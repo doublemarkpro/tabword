@@ -19,6 +19,7 @@ bool getPayload(uint8_t *out,size_t n){
   }
   return true;
 }
+void syncMeter(int pct){ checkMeter(pct,pct<70?"正在同步教材":pct<88?"正在写入教材":pct<100?"正在检查教材":"准备就绪"); }
 void transferBook(unsigned slot,unsigned len,unsigned hash){
   using namespace isle;
   if(!library.mounted || slot>=TotalBooks || len<sizeof(PackHeader) || len>PackLimit){
@@ -28,7 +29,7 @@ void transferBook(unsigned slot,unsigned len,unsigned hash){
   auto data=Storage::allocate(len);
   if(!data){Serial.println("WI2 ERROR PSRAM");return;}
   M5.Speaker.stop(0);
-  loading("正在同步教材…");
+  syncMeter(0);int shown=0;
   const char *error=nullptr;int bad=0;
   for(unsigned pos=0;pos<len;){
     unsigned n=len-pos>8192?8192:len-pos,check=0;
@@ -36,12 +37,12 @@ void transferBook(unsigned slot,unsigned len,unsigned hash){
     if(!getPayload((uint8_t*)&check,4) || !getPayload(data+pos,n)){error="TIMEOUT";break;}
     if(Storage::crc(data+pos,n)!=check){if(++bad>3){error="CRC";break;}continue;}
     pos+=n;
-    if(pos<len && (pos%1048576)==0){
-      char line[56];snprintf(line,sizeof line,"正在同步教材   %u%%",unsigned(pos*100ull/len));loading(line);
-    }
+    int pct=unsigned(70ull*pos/len);
+    if(pct>=shown+5 || pos==len){shown=pct;syncMeter(pct);}
   }
   if(!error && Storage::crc(data,len)!=hash)error="CHECKSUM";
-  if(!error){loading("正在写入并核对…");error=store.install(slot,data,len);}
+  if(!error)error=store.install(slot,data,len,syncMeter);
+  if(!error && study.page==Books)history3.overview();
   free(data);
   if(!error && (!active.raw||active.id==int(slot))){
     if(!chooseVolume(slot,true))error="RELOAD";
@@ -98,7 +99,7 @@ void verifyCourse(){
   study.p=Progress{};
   study.p.volume=saved->p.volume>70?70:saved->p.volume;
   routeAudio(true);
-  loading("正在检查教材…");
+  checkMeter(0);int shown=0;
   for(int i=0;i<active.count;i++){
     routeAudio();
     const auto &c=active.rows[i];
@@ -118,6 +119,8 @@ void verifyCourse(){
     study.spelling();
     for(int k=0;k<study.need;k++)study.tap(Letter+study.expect[k]-'a');
     study.tap(Check);if(study.verdict==1&&study.need>0)spelled++;
+    int pct=100*(i+1)/active.count;
+    if(pct>=shown+5 || pct==100){shown=pct;checkMeter(pct);}
     if(!(i%16))delay(1);
   }
   study.page=Home;study.p.automatic=0;study.sound=Quiet;displayFrame();
@@ -129,7 +132,7 @@ void verifyCourse(){
   bool sentence=flow&&invokeButton(HearExample)&&speakerCycle();
   int diff=0,samples=0;
   for(int y=11;y<720;y+=41) for(int x=13;x<1280;x+=37){
-    if(M5.Display.readPixel(x,y)!=canvas.readPixel(x,y))diff++;
+    if(screen.pixel(x,y)!=canvas.readPixel(x,y))diff++;
     samples++;
   }
   flow=flow && invokeButton(ToSpell) && study.page==Spell && invokeButton(Hint)
@@ -175,7 +178,7 @@ void panelTest(){
   int right=0,samples=0,changed=0;
   auto sample=[&](int x,int y){
     ++samples;
-    if(M5.Display.readPixel(x,y)==canvas.readPixel(x,y))++right;
+    if(screen.pixel(x,y)==canvas.readPixel(x,y))++right;
   };
   auto checkMeter=[&](){
     for(int y=254;y<311;y+=6) for(int x=752;x<1098;x+=6)sample(x,y);
@@ -199,12 +202,12 @@ void panelTest(){
   light=light && invokeButton(reverse) && study.p.light==start && M5.Display.getBrightness()==start;
   checkMeter();
   theme=theme && invokeButton(FlipDark)&&study.dark==initial&&ui.night==initial&&invokeButton(Back);
-  int u=study.p.unit,j=(u+1)%active.lessons,index=active.starts[j],offset=study.p.drill[u];
+  int u=study.p.unit,j=(u+1)%active.lessons,index=active.starts[j],offset=study.p.cursor(true,u);
   study.p.rec[index].saved=false;
   bool shelf=invokeButton(Favorites)&&invokeButton(AddWords)&&invokeButton(ShelfUnit+j)
     && invokeButton(ToggleSaved+index)&&study.p.rec[index].saved&&invokeButton(FinishShelf)
     && invokeButton(RemoveSaved+index)&&!study.p.rec[index].saved&&invokeButton(UndoRemove)
-    && study.p.rec[index].saved && invokeButton(Back) && study.p.unit==u && study.p.drill[u]==offset;
+    && study.p.rec[index].saved && invokeButton(Back) && study.p.unit==u && study.p.cursor(true,u)==offset;
   bool drill=invokeButton(Practice)&&study.page==Spell&&study.mode==Dictate
     && study.id()==active.starts[u]+offset && study.length==smaller(Batch,active.lengths[u]-offset);
   for(int k=0;k<study.length;k++)drill=drill&&active.rows[study.q[k]].unit==u;
@@ -214,8 +217,10 @@ void panelTest(){
   Serial.printf("WI2 PANEL pass=%d theme=%d light=%d rail=%d meter=%d/%d redraw_us=%lu shelf=%d drill=%d restored=%d\n",
     pass,theme,light,changed,right,samples,(unsigned long)duration,shelf,drill,M5.Display.getBrightness());
 }
+#include "verify_output.h"
 #include "verify3.h"
 #include "verify_games.h"
+#include "verify_tune.h"
 void testParentScreen();
 bool usbBooks(){
   static char line[86];static unsigned used=0;
@@ -225,18 +230,32 @@ bool usbBooks(){
     if(c!='\n'){if(used+1<sizeof line)line[used++]=char(c);else used=0;continue;}
     line[used]=0;used=0;
     if(strncmp(line,"WI2 ",4))continue;
-    if(dim){dim=false;syncBrightness();}
+    if(study.page==isle::Locked){Serial.println("WI2 ERROR BUSY");return true;}
+    // Rendering a trial page would discard the pupil's pending undo.
+    if(study.page==isle::ProgressHub){
+      if(strcmp(line,"WI2 INFO")&&strcmp(line,"WI2 SPACE")&&strcmp(line,"WI2 ENGINE")){
+        Serial.println("WI2 ERROR BUSY");return true;
+      }
+    }else if(dim){dim=false;syncBrightness();}
     if(study.page==isle::VoiceLab||study.page==isle::FamilyLink){Serial.println("WI2 ERROR BUSY");return true;}
     unsigned id,len,hash;
     if(!strcmp(line,"WI2 INFO"))statusLine();
     else if(sscanf(line,"WI2 UPGRADE %u",&len)==1)wiredOTA(len);
+    else if(!strcmp(line,"WI2 SPACE")){
+      uint64_t total=isle::library.mounted?SD.totalBytes():0,used=total?SD.usedBytes():0;
+      Serial.printf("WI2 SPACE total=%llu used=%llu free=%llu\n",total,used,total>used?total-used:0ULL);
+    }
+    else if(!strcmp(line,"WI2 ENGINE"))outputStatus();
+    else if(!strcmp(line,"WI2 FRAME"))verifyDisplay();
+    else if(isle::active.raw && !strcmp(line,"WI2 RESCUE"))verifyRecovery();
     else if(!strcmp(line,"WI2 ROUTE"))routeTest();
     else if(isle::active.raw&&!strcmp(line,"WI2 PANEL"))panelTest();
-    else if(!strcmp(line,"WI2 SCAN")){store.scan(true);displayFrame();statusLine();}
+    else if(!strcmp(line,"WI2 SCAN")){store.scan(true,scanProgress);if(study.page==isle::Books)history3.overview();displayFrame();statusLine();}
     else if(!isle::active.raw && strncmp(line,"WI2 PUT ",8)!=0){Serial.println("WI2 ERROR NO_BOOK");}
     else if(!strcmp(line,"WI2 V3"))test3();
     else if(!strcmp(line,"WI2 STATE"))verifyStudyFile();
     else if(!strcmp(line,"WI2 PARENT"))testParentScreen();
+    else if(!strcmp(line,"WI2 TUNE"))testTune();
     else if(sscanf(line,"WI2 PLAY %u %u %u",&id,&len,&hash)==3)testGame(id,len,hash);
     else if(sscanf(line,"WI2 SIGN %u %u",&id,&len)==2)verifyInstalled3(id,len);
     else if(!strcmp(line,"WI2 CODEC")||!strcmp(line,"WI2 RADIO")){
@@ -249,7 +268,8 @@ bool usbBooks(){
     else if(sscanf(line,"WI2 PUT %u %u %x",&id,&len,&hash)==3)transferBook(id,len,hash);
     else if(sscanf(line,"WI2 OPEN %u",&id)==1 && id<isle::TotalBooks){
       study.page=isle::Home;displayFrame();
-      bool ok=invokeButton(isle::BookList)&&invokeButton(isle::ChooseBook+id)&&isle::active.id==int(id)
+      bool ok=invokeButton(isle::BookList)&&
+        invokeButton(isle::ChooseBook+id)&&isle::active.id==int(id)
         && study.page==isle::Units && invokeButton(isle::Back);
       if(ok)statusLine();else Serial.println("WI2 ERROR OPEN");
     }else Serial.println("WI2 ERROR REQUEST");

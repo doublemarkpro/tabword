@@ -6,10 +6,23 @@ struct Checkpoint {
   isle::Progress p;
   isle::Stats3 stats;
   uint32_t hash()const{return isle::Storage::crc(((const uint8_t*)this)+4,sizeof(*this)-4);}
-  bool good(int who)const{
-    if(crc!=hash()||magic!=0x33444957||person!=who||slot!=isle::active.id||
-       layout!=isle::active.layout||!p.valid()||stats.nExams>10||stats.target>20)return false;
+  bool matches(int who,int book,uint32_t edition)const{
+    if(crc!=hash()||magic!=0x33444957||person!=who||slot!=book||
+       layout!=edition||stats.nExams>10||stats.target>20)return false;
     for(auto &w:stats.words)if(w.last[31] || w.readLevel>6 || w.spellLevel>6)return false;
+    return true;
+  }
+  bool good(int who)const{
+    return matches(who,isle::active.id,isle::active.layout)&&p.valid();
+  }
+  bool goodForOverview(int who,int book,const isle::BookOutline &outline)const{
+    // Mirror Progress::valid() with the other book's bounds. No temporary
+    // swap of active, even if an SD read yields to another task.
+    if(!matches(who,book,outline.layout)||p.version!=isle::Version||p.unit>=outline.lessons||
+       p.automatic>1||p.chinese>1||p.light<40||p.volume>200)return false;
+    for(int u=0;u<outline.lessons;u++)
+      if(p.cursor(false,u,book)>=outline.lengths[u]||p.cursor(true,u,book)>=outline.lengths[u])return false;
+    for(auto &r:p.rec)if(r.level>4)return false;
     return true;
   }
 };
@@ -18,12 +31,56 @@ struct History3 {
   bool pending=false;
   Checkpoint *buf=nullptr;
   char path[86]={};
+  static void filename(char (&out)[86],int who,int slot,uint32_t layout,char suffix){
+    snprintf(out,sizeof out,"/WordIsle/state/p%d-%s-%08lx-%c.sav",who,isle::BookIds[slot],
+             (unsigned long)layout,suffix);
+  }
+  void overview()const{
+    auto &lib=isle::library;
+    for(auto &n:lib.studied)n=-1;
+    if(trial||!lib.mounted)return;
+    // Keep the live save buffer, generation and pending writes untouched.
+    // At most two small reads per inactive volume, never the manual backup.
+    Checkpoint *tmp=nullptr;
+    const int who=study.profile;
+    for(int i=0;i<isle::TotalBooks;i++){
+      const auto &info=lib.outline[i];
+      if((isle::active.raw&&i==isle::active.id)||lib.counts[i]<=0||
+         lib.counts[i]>isle::Count||!info.lessons)continue;
+      if(!tmp)tmp=(Checkpoint*)isle::Storage::allocate(sizeof(Checkpoint));
+      if(!tmp)return;
+      uint32_t best=0;
+      bool hasCheckpoint=false;
+      for(char suffix:{'a','b'}){
+        char name[86];filename(name,who,i,info.layout,suffix);
+        if(!SD.exists(name))continue;
+        hasCheckpoint=true;
+        File f=SD.open(name,FILE_READ);
+        if(!f||f.size()!=sizeof(*tmp)||!isle::Storage::readAll(f,(uint8_t*)tmp,sizeof(*tmp))||
+           tmp->generation<best||!tmp->goodForOverview(who,i,info))continue;
+        best=tmp->generation;
+        int seen=0;
+        for(int j=0;j<lib.counts[i];j++)if(tmp->p.rec[j].seen)++seen;
+        lib.studied[i]=seen;
+      }
+      // Only the first pupil can inherit progress from NVS. Leave that
+      // count unknown until restoreLesson validates the matching book.
+      if(!hasCheckpoint){
+        if(who==0 && nvs){
+          char key[16];
+          snprintf(key,sizeof key,"%s%08lx",isle::BookIds[i],(unsigned long)info.layout);
+          if(progress.isKey(key))continue;
+        }
+        lib.studied[i]=0;
+      }
+    }
+    free(tmp);
+  }
   bool open(int who,char suffix){
     if(!isle::library.mounted)return false;
     if(!buf)buf=(Checkpoint*)isle::Storage::allocate(sizeof(Checkpoint));
     if(!buf)return false;
-    snprintf(path,sizeof path,"/WordIsle/state/p%d-%s-%08lx-%c.sav",who,isle::BookIds[isle::active.id],
-             (unsigned long)isle::active.layout,suffix);return true;
+    filename(path,who,isle::active.id,isle::active.layout,suffix);return true;
   }
   bool read(int who,char suffix){
     if(!open(who,suffix)||!SD.exists(path))return false;

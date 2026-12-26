@@ -1,4 +1,4 @@
-void center(){
+  void center(){
     heading("学习中心");
     snprintf(buf,sizeof buf,"%s   ·   学员 %d",Titles[active.id],s.profile+1);
     label(buf,353,54,25,Muted);
@@ -11,7 +11,7 @@ void center(){
       Study::Overview,Study::Challenges,Study::MyIsland,Study::Family,Study::Accounts};
     for(int k=0;k<10;k++){
       int x=46+(k%5)*241,y=139+(k/5)*276;
-      frame(x,y,222,254,26,k==0||k==7?Pale:Paper,Rule);
+      frame(x,y,222,254,26,Paper,Rule);
       sticker(art[k],x+111,y+79,104);
       label(name[k],x+111,y+164,33,Ink,Heavy,0);
       label(note[k],x+111,y+214,23,Muted,Body,0,204);
@@ -140,7 +140,8 @@ void center(){
   }
   void profiles(){
     heading("学习档案");
-    label("每位学员的学习记录独立保存",1220,53,24,Muted,Body,1);
+    if(s.confirm||s.daily.blocked())label("每位学员的学习记录独立保存",1220,53,24,Muted,Body,1);
+    else button(Study::ManageProgress,997,17,231,72,"管理进度",Book,1,26);
     const bool pending=s.confirm!=0;
     for(int i=0;i<3;i++){
       int x=48+i*401;

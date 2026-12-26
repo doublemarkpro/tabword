@@ -38,7 +38,7 @@ void testParentScreen(){
     auto hasArt=[](){
       int edges=0;
       for(int y=131;y<=231;y+=5)for(int x=590;x<690;x+=5)
-        edges+=M5.Display.readPixel(x,y)!=M5.Display.readPixel(x+5,y);
+        edges+=screen.pixel(x,y)!=screen.pixel(x+5,y);
       return edges>30;
     };
     displayFrame();

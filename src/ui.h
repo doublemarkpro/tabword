@@ -5,6 +5,7 @@ namespace isle {
 struct UI:Paint {
   Study s;
   #include "stats_ui.inc"
+  #include "reset_ui.inc"
   #include "drill_ui.inc"
   #include "game_ui.inc"
   #include "voice_ui.inc"
@@ -12,15 +13,26 @@ struct UI:Paint {
   static int percent(int n,int total){
     return total>0?(100*smaller(total,larger(0,n))+total/2)/total:0;
   }
-  void bar(int x,int y,int w,int n,int total,int h=12) {
+  void bar(int x,int y,int w,int n,int total,int h=12,RGB surface=Automatic) {
     int r=h/2;
+    // Partial redraws must blend the rounded rail against a clean surface.
+    if(surface!=Automatic)rect(x,y,w,h,surface);
     // Use the current surface to keep unfilled rails visible on tinted cards.
     RGB edge=night?0x35505d:0xc3d6d0;
+    RGB base=night?0x405e69:0xdee9e5;
     rect(x,y,w,h,edge,r);
-    rect(x+1,y+1,w-2,h-2,Track,r-1,night?0x405e69:0xdee9e5);
+    rect(x+1,y+1,w-2,h-2,Track,r-1,base);
     if(total<=0||n<=0)return;
     int extent=smaller(w,larger(2,(w*smaller(n,total)+total/2)/total));
-    rect(x,y,extent,h,night?0x77e8ca:0x19a692,r,night?0x45c7ac:0x0a847a);
+    RGB top=night?0x77e8ca:0x19a692,bottom=night?0x45c7ac:0x0a847a;
+    if(surface!=Automatic && extent<h && w>=h){
+      // Fade in a circular cap until the fill is wide enough for a capsule.
+      // A tall, narrow rect would reduce its radius and escape the rail.
+      top=mix(Track,top,extent*256/h);
+      bottom=mix(base,bottom,extent*256/h);
+      extent=h;
+    }
+    rect(x,y,extent,h,top,r,bottom);
   }
   void studyButton(const char *text){
     constexpr int x=82,y=434,w=500,h=78;
@@ -59,11 +71,12 @@ struct UI:Paint {
   }
   void home(){
     logo(73,53);label("词屿",113,53,37,Ink,Heavy);
-    label("Word Isle",210,54,27,Green,Title);
-    button(Study::OpenCenter,391,17,207,72,"学习中心",None,2,27);
+    label("Word Isle",204,54,23,Green,Title,-1,119);
+    button(LockScreen,344,15,74,76,"",LockIcon,1);
+    button(Study::OpenCenter,431,17,202,72,"学习中心",CenterIcon,2,27);
     button(BookList,937,17,208,72,"切换教材",Book,2,25);
     button(Settings,1160,14,84,78,"",Gear,3);
-    if(s.phones)icon(Headset,628,53,Green,Base);
+    if(s.phones)icon(Headset,657,53,Green,Base);
     int pending=s.total(true);
     if(pending){
       snprintf(buf,sizeof buf,"待复习  %d",pending);
@@ -84,7 +97,7 @@ struct UI:Paint {
     snprintf(buf,sizeof buf,"%d%%",percent(n,active.lengths[u]));
     label(buf,580,375,25,Green,Heavy,1);
     bar(82,400,500,n,active.lengths[u],14);
-    studyButton(s.p.lesson[u]?"继续学习":n==active.lengths[u]?"再学一轮":"开始学习");
+    studyButton(s.p.cursor(false,u)?"继续学习":n==active.lengths[u]?"再学一轮":"开始学习");
     int count=s.total();
     if(count)snprintf(buf,sizeof buf,"已收藏 %d 词",count);
     dock(48,Favorites,30,"生词本",count?buf:"收藏和错词",night?0x322f2b:0xfff1db,night?0x544b40:0xf1dfc2);
@@ -124,23 +137,56 @@ struct UI:Paint {
       zone(x,y,w,245,Pick+u);
     }
   }
+  void loadingBook(int slot,int percent){
+    theme(s.dark);
+    if(!percent){
+      frame(308,224,664,272,32,Paper,Green,3);
+      icon(Book,393,299,Green,Paper);
+      label(Titles[slot],441,299,38,Ink,Heavy);
+    }
+    rect(339,351,602,110,Paper);
+    const char *status=percent==100?"准备就绪":percent>=98?"正在恢复进度":percent>=95?"正在校验教材":"正在读取教材";
+    label(status,365,379,26,Muted,Body);
+    snprintf(buf,sizeof buf,"%d%%",percent);
+    label(buf,913,379,28,Green,Heavy,1);
+    bar(365,423,548,percent,100,16);
+  }
+  void checkMeter(int pct,const char *caption="正在检查教材"){
+    theme(s.dark);rect(0,0,1280,720,Base);
+    frame(248,158,784,404,38,Paper,Rule);
+    sticker(27,640,251,128);
+    label(caption,640,349,37,Ink,Heavy,0);
+    pct=smaller(100,larger(0,pct));
+    bar(327,440,456,pct,100,20);
+    snprintf(buf,sizeof buf,"%d%%",pct);
+    label(buf,948,448,44,Green,Heavy,1);
+  }
   void books(){
     heading("切换教材");
     label("词屿  ·  英语主题词库",440,54,25,Green,Heavy);
     button(RefreshBooks,994,15,241,76,"重新读卡",AgainIcon,2,25);
-    for(int i=0;i<TotalBooks;i++){
-      const int x=48+(i%2)*602,y=144+(i/2)*239;
+    for(int spot=0;spot<TotalBooks;spot++){
+      const int i=spot,x=48+(spot%2)*602,y=144+(spot/2)*239;
       bool selected=active.id==i,found=library.counts[i]>0;
       RGB bg=selected?Pale:Paper;
       frame(x,y,582,216,24,bg,selected?Green:Rule,selected?3:2);
       bookCover(i,x+23,y+18,selected?0xbcd6c9:0xe1e2d8);
       label(Titles[i],x+182,y+61,38,found?Ink:Muted,Heavy);
       if(selected){dot(x+524,y+62,27,Green);icon(Tick,x+524,y+62,Paper,Green);}
-      else if(found) icon(Next,x+522,y+107,Green,bg);
-      if(found) snprintf(buf,sizeof buf,"%d 词  ·  SD 卡",library.counts[i]);
+      int learned=library.studied[i];
+      if(selected && active.raw){
+        learned=0;
+        for(int j=0;j<active.count;j++)learned+=s.p.rec[j].seen;
+      }
+      if(found && learned>=0)snprintf(buf,sizeof buf,"已学  %d / %d 词",learned,library.counts[i]);
+      else if(found)snprintf(buf,sizeof buf,"%d 词  ·  SD 卡",library.counts[i]);
       else snprintf(buf,sizeof buf,"%s",library.failed==i?"校验失败，请重新同步":"等待同步教材");
-      label(buf,x+182,y+113,25,Muted,Body);
-      label(selected?"正在学习":found?"查看单元":"请检查存储卡",x+182,y+164,24,found?Green:Coral,Heavy);
+      label(buf,x+182,y+111,25,Muted,Body);
+      if(found && learned>=0){
+        bar(x+182,y+154,235,learned,library.counts[i],17);
+        snprintf(buf,sizeof buf,"%d%%",percent(learned,library.counts[i]));
+        label(buf,x+553,y+161,42,Green,Heavy,1);
+      }else label(selected?"正在学习":found?"查看单元":"请检查存储卡",x+182,y+164,24,found?Green:Coral,Heavy);
       if(found)zone(x,y,582,216,ChooseBook+i);
     }
     label(library.mounted?"每册单独保存学习进度、生词和复习记录。":"未读取到 SD 卡，请重新读卡。",640,654,26,library.mounted?Muted:Coral,Body,0);
@@ -163,9 +209,24 @@ struct UI:Paint {
     dot(cx,y,21,0xfffefb);
     zone(825,y-42,378,84,id);
   }
+  void lockMeter(){
+    bar(472,577,336,s.guard.percent,100,12,Paper);
+  }
+  void lockPage(){
+    frame(212,53,856,614,42,Paper,Rule);
+    sticker(40,640,206,198);
+    sticker(33,731,265,54);
+    label("屏幕已锁定",640,350,43,Ink,Heavy,0);
+    label("按住下方按钮 1.5 秒解锁",640,410,27,Muted,Body,0);
+    button(UnlockScreen,TouchLock::X,TouchLock::Y,TouchLock::W,TouchLock::H,"长按解锁",UnlockIcon,2,33);
+    lockMeter();
+  }
   void settings(){
     heading("学习设置");
-    label("词屿  ·  Word Isle   3.1.0",1224,53,26,Green,Heavy,1);
+    button(LockScreen,344,17,174,72,"锁屏",LockIcon,1,26);
+    button(RestartAudio,541,17,211,72,"恢复声音",Audio,1,26);
+    button(Study::ManageProgress,775,17,222,72,"管理进度",Book,1,26);
+    label("词屿  3.2.1",1224,53,25,Green,Heavy,1);
     frame(48,130,1184,502,25);
     const char *names[]={s.phones?"耳机音量":"播放音量","屏幕亮度","深色模式","进入词卡自动朗读","认词题型"};
     for(int i=0;i<5;i++){
@@ -176,8 +237,11 @@ struct UI:Paint {
         label(s.routeFault?"检测异常":s.routeWaiting?"正在切换":s.phones?"有线耳机":"内置扬声器",345,y,24,Muted,Body);
       }
       if(i<2) {
-        button(i?Dimmer:VolumeDown,654,y-34,88,68,"-",None,2,40);
-        button(i?Brighter:VolumeUp,1105,y-34,88,68,"+",None,2,37);
+        for(int side=0;side<2;++side){
+          int cx=side?1149:698;
+          dot(cx,y,37,night?Track:Pale);sticker(side?38:39,cx,y,62);
+          zone(cx-45,y-44,90,88,side?(i?Brighter:VolumeUp):(i?Dimmer:VolumeDown));
+        }
         level(i);
       } else if(i==2 || i==3) toggle(i==2?FlipDark:FlipAuto,y,i==2?s.dark:s.p.automatic);
       else button(ChangeType,827,y-34,366,68,s.p.chinese?"只选中文释义":"图片与中文释义",None,2,27);
@@ -194,9 +258,8 @@ struct UI:Paint {
     label(s.picture?"选出对应的图片":"选出正确的中文释义",105,202,29,Green,Heavy);
     label(c.word,51,295,82,Ink,Title,-1,450);
     label(c.ipa,54,382,35,Muted,Body,-1,438);
-    button(Replay,54,438,219,89,"听发音",Audio);
-    label("我不认识",54,595,30,Muted);icon(Next,201,594,Muted,Base);
-    zone(41,550,244,96,DontKnow);
+    button(Replay,54,438,294,89,"听发音",Audio);
+    button(DontKnow,54,548,294,89,"我不认识",UnknownIcon,1);
     for(int k=0;k<4;k++){
       auto &a=active.rows[s.options[k]];
       char letterName[]={char('A'+k),0};
@@ -255,9 +318,8 @@ struct UI:Paint {
   void detail(){
     const auto &c=s.card();
     heading("词义与例句",true);
-    frame(45,145,534,534,28,Paper,Rule,2);
-    image(c.image,49,149,526,526,24,Paper);
-    button(TrackVoice,69,172,155,66,"跟读",MicIcon,1,25);
+    frame(45,135,534,432,28,Paper,Rule,2);
+    image(c.image,100,139,424,424,24,Paper);
     int right=1230;
     label(c.word,639,187,70,Ink,Title,-1,481);
     button(Replay,1145,147,85,84,"",Audio,2);
@@ -270,14 +332,16 @@ struct UI:Paint {
     label(c.translation,640,526,28,Muted,Body,-1,579);
     if(s.picked!=-2){
       bool ok=s.picked==s.answer;
-      int y=631;
+      int y=519;
       rect(67,y-28,ok?170:254,57,Paper,28);
       icon(ok?Tick:Mark,98,y,ok?Green:Coral,Paper);
       label(ok?"选对了":s.p.rec[s.id()].saved?"已加入生词本":"再记一记",124,y,25,ok?Green:Coral,Heavy);
     }
+    button(TrackVoice,45,587,534,88,"跟读练习",SpeakIcon,2,31);
     button(HearExample,640,587,188,88,"听例句",Audio,1,27);
     button(ToSpell,841,587,200,88,"听音拼写",None,0,27);
-    button(Advance,1054,587,right-1054,88,(s.mode==Browse||s.mode==BrowseError)?"返回":s.step+1==s.length?"完成":"下一词",Next,2,25);
+    bool back=s.mode==Browse||s.mode==BrowseError;
+    button(Advance,1054,587,right-1054,88,back?"返回":s.step+1==s.length?"完成":"下一词",back?Left:Next,back?1:2,25);
   }
   void spell(){
     const auto &c=s.card();
@@ -321,8 +385,8 @@ struct UI:Paint {
       int y=397+i*103,x=i==0?26:i==1?88:195;
       for(auto k=rows[i];*k;k++,x+=124){
         char h[]={*k,0};
-        rect(x,y+3,112,89,night?Shadow:0xcbd7d4,16);rect(x,y,112,89,v?(night?Keypad:0xf1f5f2):Paper,16);
-        label(h,x+56,y+42,42,v?Muted:Ink,Body,0);
+        rect(x,y+3,112,89,night?Shadow:0xcbd7d4,16);rect(x,y,112,89,Paper,16);
+        label(h,x+56,y+42,42,Ink,Body,0);
         if(!v) zone(x-3,y-4,118,98,Letter+*k-'a');
       }
     }
@@ -345,7 +409,7 @@ struct UI:Paint {
     button(Back,48,578,356,98,s.mode==ErrorsRound?"回错词本":s.mode==Saved?"回到生词本":"返回首页",Left,1);
     if(s.total(true))button(ReviewNow,425,578,380,98,"复习待练词",AgainIcon,1);
     if(s.mode!=ErrorsRound && (s.mode!=Due || s.total(true))) {
-      bool end=(s.mode==Course && !s.p.lesson[s.p.unit]) || (s.mode==Dictate && !s.p.drill[s.p.unit]);
+      bool end=(s.mode==Course && !s.p.cursor(false,s.p.unit)) || (s.mode==Dictate && !s.p.cursor(true,s.p.unit));
       button(More,826,578,406,98,end?"选择单元":"再来一组",Next);
     }
   }
@@ -359,11 +423,13 @@ struct UI:Paint {
       case Errors:errors();break;
       case Report:report();break;
       case Profiles:profiles();break;
+      case ProgressHub:progressHub();break;
       case Island:case Games:case GamePlay:gameUI();break;
       case VoiceLab:case FamilyLink:voiceUI();break;
       case Lexicon:case DrillHub:case DrillRun:case DrillResult:case ExamHub:drillUI();break;
       case NoCard:missingCard();break;
       case Rest:restScreen();break;
+      case Locked:lockPage();break;
       case Home:home();break;
       case Books:books();break;
       case Units:units();break;

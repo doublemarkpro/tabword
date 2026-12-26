@@ -2,7 +2,7 @@
   void dTabs() {
     for(int u=0;u<active.lessons;u++){
       const int x=48+1196*u/active.lessons,w=48+1196*(u+1)/active.lessons-12-x;
-      button(Study::DUnit+u,x,124,w,61,active.number(u),None,s.dMask&(1<<u)?0:1,25);
+      button(Study::DUnit+u,x,124,w,61,active.tab(u),None,s.dMask&(1<<u)?0:1,25);
     }
   }
   void dOptions(int x,int y,const char *caption,int action,int selected,const char *a,const char *b,

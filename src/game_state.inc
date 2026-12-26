@@ -33,6 +33,7 @@
   // Filter homophones even if their IPA entries use different reduced forms.
   static int gameHomophone(const char *w) {
     static const char *const groups[][4]={
+      {"steal","steel",nullptr,nullptr},
       {"to","too","two",nullptr},{"four","for",nullptr,nullptr},
       {"I","eye",nullptr,nullptr},{"see","sea",nullptr,nullptr},
       {"there","their","they're",nullptr},{"here","hear",nullptr,nullptr},

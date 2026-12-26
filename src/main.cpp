@@ -16,6 +16,9 @@ extern bool wifiLowLevelInit(bool); // Arduino 3.3.11 ESP-Hosted initialization 
 #include "ui.h"
 #include "bookstore.h"
 #include "headphones.h"
+#include "speaker_health.h"
+#include <soc/i2s_struct.h>
+#include "frame_presenter.h"
 #include "esp_system.h"
 static_assert(CONFIG_BOOTLOADER_OFFSET_IN_FLASH==0x2000, "ESP32-P4 layout required");
 static_assert(CONFIG_ESP32P4_REV_MAX_FULL<300, "Use original Tab5, not Tab5X");
@@ -72,8 +75,16 @@ void applyOptions(uint32_t v){
 }
 void syncBrightness(){
   // Tab5's Light_PWM already owns GPIO22. Change only the LEDC duty.
-  const uint8_t level=dim?16:study.p.light;
+  const bool off=study.page==isle::Locked && study.guard.backlightOff;
+  const uint8_t level=off?0:dim?16:study.p.light;
   if(M5.Display.getBrightness()!=level)M5.Display.setBrightness(level);
+}
+bool lockedInput(uint32_t now,int count,int id,bool fresh,bool inside){
+  if(study.page!=isle::Locked)return false;
+  bool wasOff=study.guard.backlightOff;
+  bool accept=study.guard.panelInput(now,count,fresh);
+  if(wasOff!=study.guard.backlightOff)syncBrightness();
+  return accept && study.touchGuard(now,count,id,fresh,inside);
 }
 void readOptions(){
   if(nvs && progress.isKey("settings")){
@@ -111,11 +122,8 @@ void flushOptions(bool leaving=false){
   if(options.failed)options.editedAt=millis();
 }
 int16_t *pcm[3]={};
-// The native DSI panel is portrait. Reading one rotated column at a time
-// directly from a large PSRAM sprite causes a cache miss at nearly every
-// pixel. Stage a band in internal SRAM, still using M5GFX for panel rotation.
-constexpr int Band=32;
-uint16_t *stripe=nullptr;
+#include "word_output.h"
+tab5lcd::Presenter screen;
 uint32_t lastInput=0, lastRtc=0;
 void fail(const char *reason) {
   Serial.println(reason);
@@ -138,64 +146,67 @@ void refreshDay() {
   const int years=d.year-2000;
   study.today=365*years+(years+3)/4+start[d.month-1]+d.date+(years%4==0 && d.month>2);
 }
-void playSound(){
+void playSound(bool explicitReplay=false){
   if(study.sound==isle::Quiet)return;
   auto which=study.sound;
   study.sound=isle::Quiet;
-  if(!study.audio)return;
+  if(which==isle::Stop){M5.Speaker.stop(0);return;}
+  if(!output.allocated() || study.voiceRecording)return;
   routeAudio(true);
-  if(which==isle::Stop || !headphones.ready() || !study.playbackVolume()) { M5.Speaker.stop(0);return; }
   auto part=which==isle::Sentence?study.card().sentence:study.card().voice;
   if(part.size*2>isle::AudioLimit || part.offset+part.size>isle::active.bytes) return;
   static unsigned next=0;
   auto samples=pcm[next]; next=(next+1)%3;
   decodeVoice(isle::active.raw+part.offset,part.size,samples);
-  if(!M5.Speaker.playRaw(samples,part.size*2,study.slow?12500:16000,false,1,0,true))
-    Serial.println("speaker busy");
+  if(explicitReplay)output.replay(part.offset);
+  if(output.play(samples,part.size*2,study.slow?12500:16000))output.lastPart=part.offset;
 }
 void blit(int x,int y,int width,int height){
-  if(!stripe){
-    M5.Display.setClipRect(x,y,width,height);
-    canvas.pushSprite(0,0);
-    M5.Display.clearClipRect();
+  if(screen.active()){
+    screen.present(ui.pixels,ui.swap,[](){routeAudio();});
     return;
   }
-  // A short strip such as the settings meter fits in a single transfer.
-  const int band=width*height<=Band*720?width:Band;
-  for(int dx=x;dx<x+width;dx+=band){
-    routeAudio();
-    int w=isle::smaller(band,x+width-dx);
-    for(int row=0;row<height;row++) {
-      memcpy(stripe+row*w,ui.pixels+(y+row)*1280+dx,w*2);
-    }
-    if(ui.swap) M5.Display.pushImage(dx,y,w,height,reinterpret_cast<const lgfx::swap565_t*>(stripe));
-    else M5.Display.pushImage(dx,y,w,height,reinterpret_cast<const lgfx::rgb565_t*>(stripe));
-  }
+  // Legacy single-buffer fallback if the panel could not allocate two pages.
+  M5.Display.setClipRect(x,y,width,height);
+  canvas.pushSprite(0,0);
+  M5.Display.clearClipRect();
 }
 void closeTimedSession();
+void releaseUndo();
 void displayFrame(bool keysOnly=false,int meter=-1) {
+  static int previous=-1;
+  static bool wasDark=false;
   if(!trial && study.enforceRest()){
     keysOnly=false;meter=-1;
     if(study.page==isle::Rest)closeTimedSession();
   }
+  if(!study.undoOffered())releaseUndo();
   uint32_t started=millis();
   if(study.page!=isle::Options || refreshOutput)meter=-1;
-  if(refreshOutput)keysOnly=false;
+  const bool same=previous==int(study.page) && wasDark==study.dark && !refreshOutput;
+  if(!same)keysOnly=false;
   if(meter>=0)ui.level(meter);
   else {
     refreshOutput=false;
     ui.render();
   }
   uint32_t painted=millis();
-  M5.Display.startWrite();
-  if(meter>=0){
+  if(screen.active()){
+    blit(0,0,1280,720);
+  }else if(meter>=0){
     blit(750,151+100*meter,348,60);
   }else if(keysOnly){
     // Keystrokes change only the blanks / letters and the confirmation key.
     blit(0,208,1280,104);
     blit(1056,590,224,120);
+  }else if(same && study.page==isle::Spell){
+    // The keycaps stay identical between check, retry and the next word.
+    // Include the entire header (including the bookmark), prompt and verdict.
+    blit(0,0,1280,377);
+    blit(16,592,171,112);
+    blit(1056,590,224,120);
   }else blit(0,0,1280,720);
-  M5.Display.endWrite();
+  previous=int(study.page);wasDark=study.dark;
   #ifdef WORD_ISLE_PROFILE
   Serial.printf("TIMING page=%d keys=%d render=%lu transfer=%lu total=%lu\n",int(study.page),int(keysOnly),
     (unsigned long)(painted-started),(unsigned long)(millis()-painted),(unsigned long)(millis()-started));
@@ -277,22 +288,30 @@ void restoreLesson(){
   applyOptions(options.value);
   history3.load();
 }
-void loading(const char *message){
-  ui.theme(study.dark);
-  ui.rect(366,279,548,162,ui.Pale,24);
-  ui.label(message,640,360,34,ui.Green,isle::Heavy,0);
-  blit(366,279,548,162);
+void checkMeter(int pct,const char *caption="正在检查教材"){
+  ui.checkMeter(pct,caption);
+  blit(0,0,1280,720);
+}
+void scanProgress(int percent){
+  checkMeter(percent,"正在检查存储卡");
+}
+int loadingBook=0;
+void bookProgress(int percent){
+  ui.loadingBook(loadingBook,percent);
+  if(!percent)blit(307,223,666,274);
+  else blit(339,351,602,110);
 }
 bool chooseVolume(int slot,bool force=false){
   using namespace isle;
   M5.Speaker.stop(0);
   if(!familyFlushTime() || !history3.flush(true))return false;
   if(slot!=active.id||force||!active.raw){
-    loading("正在读取教材…");
-    if(!store.load(slot,force)){
+    loadingBook=slot;
+    if(!store.load(slot,force,bookProgress)){
       library.failed=slot;library.counts[slot]=0;study.page=Books;displayFrame();return false;}
     restoreLesson();
     if(nvs&&!trial && progress.putUChar("current",slot)!=1)lessonStored=study.storage=false;
+    bookProgress(100);
     syncBrightness();
     routeAudio(true);
   }
@@ -300,6 +319,8 @@ bool chooseVolume(int slot,bool force=false){
   displayFrame();
   return true;
 }
+#include "reset_store.h"
+void releaseUndo(){resetStore.discard();}
 void handleProfile(){
   using namespace isle;
   int a=study.confirm;study.confirm=0;
@@ -322,8 +343,9 @@ bool loadAvailable(int preferred){
   using namespace isle;
   for(int j=0;j<TotalBooks;j++){
     int slot=(preferred+j)%TotalBooks;
-    if(library.counts[slot]&&store.load(slot,true)){
-      restoreLesson();study.page=Home;return true;
+    loadingBook=slot;
+    if(library.counts[slot]&&store.load(slot,true,bookProgress)){
+      restoreLesson();bookProgress(100);study.page=Home;return true;
     }
   }
   study.page=NoCard;return false;
@@ -331,9 +353,17 @@ bool loadAvailable(int preferred){
 void processTouch(int x,int y) {
   const int action=ui.action(x,y);
   if(!action) return;
+  if(action==isle::ConfirmProfile && study.page==isle::ProgressHub){
+    int request=study.confirm;
+    bool ok=resetStore.commit();
+    study.finishClear(request,ok);
+    displayFrame();return;
+  }
   if(action==isle::ConfirmProfile && study.page==isle::Profiles){handleProfile();return;}
   if(action==isle::RefreshBooks){
-    loading("正在检查存储卡…");store.scan(true);if(!isle::active.raw)loadAvailable(0);displayFrame();return;
+    store.scan(true,scanProgress);if(!isle::active.raw)loadAvailable(0);
+    if(study.page==isle::Books)history3.overview();
+    displayFrame();return;
   }
   if(action>=isle::ChooseBook&&action<isle::ChooseBook+isle::TotalBooks){
     chooseVolume(action-isle::ChooseBook);return;
@@ -347,6 +377,11 @@ void processTouch(int x,int y) {
   if(!brightness)routeAudio(true);
   const int oldLevel=brightness?study.p.light:study.playbackVolume();
   study.tap(action);
+  if(action==isle::LockScreen && study.page==isle::Locked){
+    dim=false;
+    syncBrightness(); // Darken before painting the lock page. Keep touch and DSI live.
+  }
+  if(study.page==isle::Books)history3.overview();
   if(learning && !study.timedLearning() && !trial)familyFlushTime();
   if(study.dirty){
     if(inSettings){
@@ -358,7 +393,8 @@ void processTouch(int x,int y) {
     }
     study.dirty=false;
   }
-  playSound();
+  if(inSettings && action==isle::RestartAudio)output.start(true);
+  playSound(action==isle::Replay || action==isle::HearExample || action==isle::Study::GListen);
   if(inSettings && (brightness || volume)){
     const int level=brightness?study.p.light:study.playbackVolume();
     if(level!=oldLevel || refreshOutput)displayFrame(false,brightness?1:0);
@@ -395,6 +431,7 @@ void setup(){
   canvas.setPsram(true);
   canvas.setColorDepth(16);
   if(!canvas.createSprite(1280,720)){fail("Word Isle: PSRAM unavailable");return;}
+  screen.begin();
   ui.blob=isle_blob;
   ui.pixels=static_cast<uint16_t*>(canvas.getBuffer());
   canvas.drawPixel(0,0,uint32_t(0xff0000));
@@ -406,14 +443,13 @@ void setup(){
   };
   study.storage=nvs=progress.begin("tabword",false);
   readOptions();
-  store.scan();
+  store.scan(false,scanProgress);
   int last=nvs && progress.isKey("current")?progress.getUChar("current",0):0;
   refreshDay();
   if(nvs&&progress.isKey("pupil"))study.profile=progress.getUChar("pupil",0)%3;
   loadFamilyTime();
   ui.theme(study.dark);
   ui.rect(0,0,1280,720,ui.Base);
-  loading("正在读取教材…");
   loadAvailable(last%isle::TotalBooks);
   syncBrightness();
   study.rng=esp_random()|1u;
@@ -422,22 +458,15 @@ void setup(){
     b=static_cast<int16_t*>(heap_caps_malloc(isle::AudioLimit*2,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
     if(!b) study.audio=false;
   }
-  study.audio=study.audio && M5.Speaker.begin();
-  if(study.audio){
-    M5.Speaker.setVolume(0);
-    headphones.begin();
-    monitorOutput=true;
-    routeAudio(true);
-  }
-  stripe=static_cast<uint16_t*>(heap_caps_malloc(Band*720*2,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
-  Serial.printf("Word Isle 3.1.0 | %d cards | CRC OK | touch %d | speaker %d | NVS %d | PSRAM %u free\n",
+  if(study.audio)output.start();
+  Serial.printf("Word Isle 3.2.1 | %d cards | CRC OK | touch %d | speaker %d | NVS %d | PSRAM %u free\n",
                 isle::active.count,M5.Touch.isEnabled(),study.audio,nvs,ESP.getFreePsram());
   displayFrame();
-  Serial.printf("HOME ready | %dx%d | band=%d | RTC=%d | firstFrame=%d\n",
-    M5.Display.width(),M5.Display.height(),stripe?Band:0,study.today!=0,
-    M5.Display.readPixel(160,460)==canvas.readPixel(160,460) &&
-    M5.Display.readPixel(837,311)==canvas.readPixel(837,311) &&
-    M5.Display.readPixel(837,311)!=canvas.readPixel(0,0));
+  Serial.printf("HOME ready | %dx%d | dual=%d | RTC=%d | firstFrame=%d\n",
+    M5.Display.width(),M5.Display.height(),int(screen.active()),study.today!=0,
+    screen.pixel(160,460)==canvas.readPixel(160,460) &&
+    screen.pixel(837,311)==canvas.readPixel(837,311) &&
+    screen.pixel(837,311)!=canvas.readPixel(0,0));
   lastInput=accountedAt=millis();
   ready=true;
 }
@@ -453,7 +482,7 @@ void loop(){
   auto now=millis();
   accountLearning(now);
   if(!trial && study.daily.blocked() && study.page!=isle::Rest && study.page!=isle::FamilyLink &&
-     study.page!=isle::Profiles && study.page!=isle::NoCard)displayFrame();
+     study.page!=isle::Profiles && study.page!=isle::NoCard && study.page!=isle::Locked)displayFrame();
   static uint32_t poll=0;
   if(now-poll>=20){
     poll=now;voiceLoop();
@@ -475,6 +504,27 @@ void loop(){
     if(prev!=study.today || clockWasReady!=familyClockReady()){
       study.rollDay();familyFlushTime();displayFrame();
     }
+  }
+  static bool consumeRelease=false;
+  if(study.page==isle::Locked || consumeRelease){
+    int count=0,id=-1;
+    bool fresh=false,inside=false;
+    for(int i=0;i<M5.Touch.getCount();++i){
+      const auto &point=M5.Touch.getDetail(i);
+      if(!point.isPressed())continue;
+      count++;id=point.id;fresh=point.wasPressed();
+      inside=ui.action(point.x,point.y)==isle::UnlockScreen;
+    }
+    if(count)lastInput=now;
+    if(consumeRelease){if(!count)consumeRelease=false;}
+    else if(lockedInput(now,count,id,fresh,inside)){
+      if(study.page==isle::Locked){
+        ui.lockMeter();blit(466,572,348,22);
+      }else{
+        consumeRelease=true;displayFrame();
+      }
+    }
+    flushOptions();delay(10);return;
   }
   auto t=M5.Touch.getDetail();
   if(t.isPressed())lastInput=now;

@@ -1,4 +1,4 @@
-Stats3 stats;
+  Stats3 stats;
   int profile=0,rankPage=0,reportTab=0,confirm=0,notice=0;
   bool slow=false,backupOK=false;
   DailyLimit daily;
@@ -7,6 +7,7 @@ Stats3 stats;
            page==DrillRun || page==VoiceLab || page==Lexicon;
   }
   bool enforceRest(){
+    if(page==Locked)return false;
     if(!daily.blocked()){
       if(page!=Rest)return false;
       page=Home;return true;

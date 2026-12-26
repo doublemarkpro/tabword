@@ -12,7 +12,7 @@ constexpr Palette Day={0x142f3b,0x07675e,0xfaf8f1,0xfffefb,0x506a74,0xdceee5,0xd
 constexpr Palette Night={0xe7f3ef,0x68e1c4,0x0f1b25,0x192b37,0xacc6d0,0x193b40,0x324a57,
   0x101f29,0xff997c,0x60452a,0xffb872,0x3b5660,0x2abca4,0x082f32,0x0a1921};
 enum Font { Body, Heavy, Title };
-enum Icon { None, Audio, Mark, Book, Key, Next, Left, Tick, Gear, Xmark, Lamp, AgainIcon, DeleteKey, Headset, MicIcon, PhoneIcon, StopIcon };
+enum Icon { None, Audio, Mark, Book, Key, Next, Left, Tick, Gear, Xmark, Lamp, AgainIcon, DeleteKey, Headset, MicIcon, PhoneIcon, StopIcon, CenterIcon, LockIcon, UnlockIcon, UnknownIcon, SpeakIcon };
 struct Hit { int x,y,w,h,id; };
 struct Paint:Palette {
   bool night=false;
@@ -244,6 +244,12 @@ struct Paint:Palette {
     static const uint8_t icons[]={0,4,13,1,3,9,8,10,5,11,6,7,12,14};
     static_assert(sizeof(icons)==Headset+1,"Update the control sprite mapping");
     if(kind==None)return;
+    if(kind==Left){sticker(37,x,y,44);return;}
+    if(kind==CenterIcon){sticker(32,x,y,48);return;}
+    if(kind==LockIcon){sticker(33,x,y,42);return;}
+    if(kind==UnlockIcon){sticker(34,x,y,48);return;}
+    if(kind==UnknownIcon){sticker(35,x,y,46);return;}
+    if(kind==SpeakIcon){sticker(36,x,y,48);return;}
     if(kind==MicIcon){sticker(16,x,y,40);return;}
     if(kind==PhoneIcon){sticker(14,x,y,42);return;}
     if(kind==StopIcon){rect(x-13,y-13,26,26,Coral,7);return;}

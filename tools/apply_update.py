@@ -64,25 +64,36 @@ def apply(port, path, check_only=False):
                     break
         except SerialException:
             pass
-    deadline=time.monotonic()+26
+    # On Windows the USB serial handle can go away after the new boot ROM
+    # has already printed its banner. Retry only the inspection, never UPGRADE.
+    deadline=time.monotonic()+60
     while True:
         try:
-            p=connect(port)
+            with connect(port) as p:
+                time.sleep(1)
+                after=command(p,'INFO',35)
+                if not after.startswith('WI2 INFO '):
+                    raise ValueError('Unexpected post-update status')
+                p.write(('WI2 SIGN %d %d\n'%(len(app),len(sig))).encode()+sig)
+                if response(p,45)!='WI2 SIGN pass=1 build=%d'%build:
+                    raise ValueError('Running partition signature mismatch')
             break
-        except (SerialException,RuntimeError):
-            if time.monotonic()>=deadline:
+        except (SerialException, TimeoutError, RuntimeError) as exc:
+            if str(exc).startswith('WI2 ERROR') or time.monotonic()>=deadline:
                 raise
             time.sleep(1)
-    with p:
-        time.sleep(1)
-        after=command(p,'INFO',40)
-        p.write(('WI2 SIGN %d %d\n'%(len(app),len(sig))).encode()+sig)
-        if response(p,45)!='WI2 SIGN pass=1 build=%d'%build:
-            raise RuntimeError('Running partition signature mismatch')
-        print('BOARD_IMAGE_VERIFIED',len(app),'app SHA256',hashlib.sha256(app).hexdigest())
-        if before.split(' psram=')[0]!=after.split(' psram=')[0]:
-            raise RuntimeError('Installed. Check SD, volume and learning state before continuing.')
-        print('USER_STATE_RESTORED')
+    print('BOARD_IMAGE_VERIFIED',len(app),'app SHA256',hashlib.sha256(app).hexdigest())
+    # A newer firmware may add book slots. Compare every existing slot
+    # and user setting independently of new fields and runtime counters.
+    def snapshot(line):
+        return dict(pair.split('=',1) for pair in line.split()[2:] if '=' in pair)
+    previous,current=snapshot(before),snapshot(after)
+    slots=previous['counts'].split(',')
+    keys='sd active unit saved seen volume audio touch nvs hpvol dark light'.split()
+    if (slots!=current['counts'].split(',')[:len(slots)] or
+        any(previous[k]!=current.get(k) for k in keys if k in previous)):
+        raise RuntimeError('Installed. Check SD, volume and learning state before continuing.')
+    print('USER_STATE_RESTORED')
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)

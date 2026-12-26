@@ -9,6 +9,12 @@ process.chdir(path.resolve(__dirname,'../..'));
 const {readBook,ids}=require('./books.cjs');
 const books=ids.map(readBook);
 function checkEmbeddedBooks(){
+  // Public gallery captures must use the four project samples.
+  assert.deepEqual(books.map(b=>b.title),['动物朋友','美味餐桌','城市出行','校园生活']);
+  for(const b of books){
+    assert.equal(b.cards,12);
+    assert.deepEqual(b.units,[6,6]);
+  }
   const html=fs.readFileSync('preview/Word-Isle.html','utf8');
   const start=html.indexOf('for(const data of [');
   assert(start>=0,'Missing embedded books');
@@ -48,7 +54,8 @@ function checkEmbeddedBooks(){
     const view=p.locator('canvas');
     const captures=new Set();
     const selected=new Set(['home','center','books','card','pictures','lexicon','drill','exam','games',
-      'flip','boat','fish','pairs','beacon','island','island-dark','report','voice','games-dark','family']);
+      'flip','boat','fish','pairs','beacon','island','island-dark','report','voice','games-dark','family',
+      'progress','confirm-unit','cleared','confirm-book']);
     const capture=async name=>{
       if(!screens || !selected.has(name))return;
       assert(!captures.has(name),'Duplicate screenshot: '+name);
@@ -78,19 +85,42 @@ function checkEmbeddedBooks(){
       });
       assert(expected==='dark'?level<105:level>175,'Incorrect canvas '+expected+' background: '+level);
     };
-    const state=id=>p.evaluate(id=>{
-      const key=Object.keys(localStorage).find(s=>s.startsWith('tabword-samples-')&&new RegExp('-'+id+'-[0-9a-f]+$').test(s));
-      if(!key)throw Error('Missing progress for '+id);
-      return Array.from(atob(localStorage.getItem(key)),c=>c.charCodeAt(0));
-    },id);
+    const recordKey=(id,pupil=1)=>{
+      const layout=books.find(b=>b.book===id).raw.readUInt32LE(28).toString(16);
+      return 'tabword-samples-'+0x57490302+'-'+id+'-'+layout+(pupil===1?'':'-pupil-'+pupil);
+    };
+    const state=(id,pupil)=>p.evaluate(key=>{
+      const value=localStorage.getItem(key);
+      if(!value)throw Error('Missing progress for '+key);
+      return Array.from(atob(value),c=>c.charCodeAt(0));
+    },recordKey(id,pupil));
+    const snapshot=(id,pupil)=>p.evaluate(key=>['','-stats','-previous','-manual'].map(s=>localStorage.getItem(key+s)),recordKey(id,pupil));
     const flip=async name=>{await tap(1010,381);await screen(2);await theme(name);};
     const press=async(key,page)=>{await p.keyboard.press(key);await screen(page);};
     await p.goto(pathToFileURL(path.resolve('preview/Word-Isle.html')).href);
-    assert.match(await p.title(),/Tabword/);
+    assert.match(await p.title(),/Tabword.*3\.2\.1/);
     await home('3a');await theme('light');await capture('home');
+    await tap(366,53);await screen(27);
+    assert.equal(await view.getAttribute('data-panel'),'off');
+    assert(await view.evaluate(c=>c.getContext('2d').getImageData(0,0,1280,720).data
+      .every((v,i)=>i%4===3||v===0)),'Locked canvas must be black');
+    await press('Escape',27);
+    await tap(640,500);await screen(27);
+    assert.equal(await view.getAttribute('data-panel'),'on','A touch should only wake the screen');
+    const bounds=await view.boundingBox();
+    await p.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height*500/720);
+    await p.mouse.down();await p.waitForTimeout(180);await p.mouse.up();await screen(27);
+    await p.mouse.down();await screen(0);await p.mouse.up();await home('3a');
     await tap(1032,50);await screen(8);await capture('books');
+    await view.evaluate(c=>{
+      window.checked=[];
+      new MutationObserver(()=>{
+        if(c.hasAttribute('data-checking'))window.checked.push(Number(c.dataset.checking));
+      }).observe(c,{attributes:true,attributeFilter:['data-checking']});
+    });
     await tap(1100,55);
     await p.locator('footer span').filter({hasText:'已重新校验'}).waitFor({timeout:3000});
+    assert.deepEqual(await p.evaluate(()=>window.checked),[0,20,40,60,80,100]);
     for(const [i,book] of books.entries()){
       if(i)await press('b',8);
       await press(String(i+1),1);
@@ -239,10 +269,65 @@ function checkEmbeddedBooks(){
     await tap(1102,424);await tap(1110,593);assert.deepEqual(await state('3a'),originalRecord);
     await back(10);await back(0);
     await tap(211,470);await screen(4);await p.keyboard.press('a');await screen(5);
-    await tap(147,206);await screen(20);await capture('voice');
+    await tap(319,629);await screen(20);await capture('voice');
     const n=await length();await tap(1129,52);
     assert.equal(await length(),n+1);assert.equal((await recent())[1],words[0].sentence.length*2);
     await tap(624,593);await hardware();await back(5);await back(0);
+    // Give both units real progress and preserve the user's manual backup.
+    await tap(1048,633);await screen(1);await press('2',0);
+    await tap(201,470);await screen(4);await tap(105,595);await screen(5);
+    await press('Enter',4);await back(0);
+    const beforeClear=await state('3a'),prior=await snapshot('3a');
+    const otherPupil=await snapshot('3a',2),otherBook=await snapshot('4b'),totals=await stats();
+    assert.equal(beforeClear[4],1);assert.equal(beforeClear[10],1);assert(prior[3]);
+    // The fixed ABI has two eight-byte cursor tables followed by six-byte
+    // records. Bookmarks are the fifth byte of each word record.
+    const expectedClear=all=>{
+      const v=beforeClear.slice();
+      if(all)v[4]=0;
+      for(let u=0;u<(all?2:1);u++){v[9+u]=0;v[17+u]=0;}
+      for(let i=0;i<(all?books[0].cards:books[0].units[0]);i++){
+        const pos=26+i*6;
+        v.fill(0,pos,pos+4);v[pos+5]=0;
+      }
+      return v;
+    };
+    await tap(1195,52);await screen(2);await tap(885,53);await screen(28);await capture('progress');
+    await tap(612,342);await capture('confirm-unit');await back(28);
+    assert.deepEqual(await snapshot('3a'),prior,'Back must leave the current records intact');
+    await tap(612,342);await tap(1090,619);await capture('cleared');
+    assert.deepEqual(await state('3a'),expectedClear(false));
+    assert.deepEqual(await stats(),totals);
+    const cleared=await snapshot('3a');
+    // Simulate a rejected history write during undo. Both records must
+    // roll back and the same undo must be available for a successful retry.
+    await p.evaluate(key=>{
+      const write=Storage.prototype.setItem;
+      Storage.prototype.setItem=function(k,v){
+        if(k===key){
+          Storage.prototype.setItem=write;
+          throw new DOMException('Simulated quota','QuotaExceededError');
+        }
+        return write.call(this,k,v);
+      };
+    },recordKey('3a')+'-stats');
+    await tap(830,619);assert.deepEqual(await snapshot('3a'),cleared);
+    await tap(830,619);assert.deepEqual(await state('3a'),beforeClear);
+    assert.equal((await snapshot('3a'))[1],prior[1]);
+    await tap(1090,619);await back(2);await back(0);
+    await tap(480,53);await screen(10);await open(9,14);await tap(1110,53);await screen(28);
+    await tap(206,450);await capture('confirm-book');await tap(830,619);
+    assert.deepEqual(await state('3a'),beforeClear);
+    await tap(206,450);await tap(1090,619);assert.deepEqual(await state('3a'),expectedClear(true));
+    assert.equal((await snapshot('3a'))[3],prior[3]);
+    assert.deepEqual(await snapshot('3a',2),otherPupil);assert.deepEqual(await snapshot('4b'),otherBook);
+    assert.deepEqual(await stats(),totals);
+    await tap(1090,619);await back(14);await p.reload();await home('3a');
+    assert.deepEqual(await state('3a'),expectedClear(true));
+    await tap(480,53);await screen(10);await open(9,14);
+    await tap(1102,424);await tap(1110,593);assert.deepEqual(await state('3a'),originalRecord);
+    await back(10);await back(0);
+    console.log('Progress passed: unit and book, cancel, undo, rollback, manual backup, reload, pupil and book isolation.');
     await tap(1195,52);await screen(2);await flip('dark');await back(0);
     await tap(480,53);await screen(10);
     await open(6,23,'games-dark');await p.keyboard.press('5');await screen(24);
@@ -254,6 +339,6 @@ function checkEmbeddedBooks(){
       assert.deepEqual(captures,selected);
       console.log(captures.size,'sample screenshots saved to docs/screens/');
     }
-    console.log('Tabword offline preview passed. Four sample books, playback, spelling, dictation, results, bookmarks, progress, brightness, themes and reload.');
+    console.log('Tabword 3.2.1 offline preview passed. Four sample books, rescan, lock, playback, spelling, dictation, results, bookmarks, progress, brightness, themes and reload.');
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

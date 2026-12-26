@@ -183,19 +183,19 @@ struct FamilyServer {
     }
     if(!allowed()){reject(403,"请重新配对。");return;}
     const String target=web.header("X-Slot");
-    int id=target=="ota"?4:decimal(target);
+    int id=target=="ota"?isle::TotalBooks:decimal(target);
     int len=decimal(web.header("X-Size")),at=decimal(web.header("X-At"));
-    if(web.header("Content-Type")!="application/octet-stream" || id<0 || id>4 ||
-       (id==4 && target!="ota") || (id!=4 && target.length()!=1) ||
-       len<(id==4?4096:int(sizeof(isle::PackHeader))) ||
-       len>(id==4?0x7e0000+80:int(isle::PackLimit)) || at<0 ||
+    if(web.header("Content-Type")!="application/octet-stream" || id<0 || id>isle::TotalBooks ||
+       (id==isle::TotalBooks && target!="ota") || (id!=isle::TotalBooks && target.length()!=1) ||
+       len<(id==isle::TotalBooks?4096:int(sizeof(isle::PackHeader))) ||
+       len>(id==isle::TotalBooks?0x7e0000+80:int(isle::PackLimit)) || at<0 ||
        at>=len || count<=0 || count>len-at){
       reject(400,"文件或数据片长度不符。");return;
     }
-    if(id==4 && otaReady){reject(409,"已安装固件，请先重启。");return;}
+    if(id==isle::TotalBooks && otaReady){reject(409,"已安装固件，请先重启。");return;}
     if(at==0){
       clear();
-      if(id!=4){
+      if(id!=isle::TotalBooks){
         if(!isle::library.mounted){reject(503,"请检查存储卡。");return;}
         uint64_t total=SD.totalBytes(),used=SD.usedBytes();
         if(total<used || total-used<uint64_t(len)+65536){
@@ -235,7 +235,7 @@ struct FamilyServer {
     }
     finished=false;
     if(filled<length){send(200,"OK");return;}
-    if(slot==4){
+    if(slot==isle::TotalBooks){
       bool ok=installOTA(bytes,length);
       clear();otaReady|=ok;
       send(ok?200:422,ok?"固件已安装，请手动重启设备。":"签名校验或固件写入失败。");

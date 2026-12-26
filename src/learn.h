@@ -6,9 +6,10 @@
 #include "library.h"
 #include "stats3.h"
 #include "daily_limit.h"
+#include "touch_lock.h"
 
 namespace isle {
-enum Page { Home, Units, Options, Shelf, Quiz, Detail, Spell, Done, Books, ManageShelf, Center, Plan, Errors, Report, Profiles, DrillHub, Lexicon, ExamHub, DrillRun, DrillResult, VoiceLab, FamilyLink, Island, Games, GamePlay, NoCard, Rest };
+enum Page { Home, Units, Options, Shelf, Quiz, Detail, Spell, Done, Books, ManageShelf, Center, Plan, Errors, Report, Profiles, DrillHub, Lexicon, ExamHub, DrillRun, DrillResult, VoiceLab, FamilyLink, Island, Games, GamePlay, NoCard, Rest, Locked, ProgressHub };
 enum Mode { Course, Dictate, Saved, Due, Browse, BrowseError, ErrorsRound };
 enum Sound { Quiet, Word, Sentence, Stop };
 enum Action {
@@ -16,7 +17,7 @@ enum Action {
   HearExample, DontKnow, ToSpell, Advance, Hint, Erase, Check, Reveal, Again, More,
   PrevList, NextList, FlipAuto, ChangeType, VolumeDown, VolumeUp, Dimmer, Brighter,
   BookList, RefreshBooks, AddWords=40, UndoRemove, FinishShelf, ChooseBook=60, ShelfUnit=70,
-  FlipDark=80, TrackVoice, ConfirmProfile, Choice=100, Pick=110, Letter=120, OpenCard=200, RemoveSaved=500, ToggleSaved=800
+  FlipDark=80, TrackVoice, ConfirmProfile, LockScreen, UnlockScreen, RestartAudio, Choice=100, Pick=110, Letter=120, OpenCard=200, RemoveSaved=500, ToggleSaved=800
 };
 constexpr int Batch=10, PerPage=6;
 constexpr unsigned Version=0x57490302;
@@ -30,9 +31,12 @@ struct Progress {
   uint8_t unit=0, volume=100, light=160, automatic=1, chinese=0;
   uint8_t lesson[Lessons]={}, drill[Lessons]={};
   Record rec[Count]={};
+  int cursor(bool dict,int u,int = 0)const{return (dict?drill:lesson)[u];}
+  void setCursor(bool dict,int u,int n){(dict?drill:lesson)[u]=n;}
+  void nextCursor(bool dict,int u){setCursor(dict,u,(cursor(dict,u)+1)%active.lengths[u]);}
   bool valid() const {
     if(version!=Version || unit>=active.lessons || automatic>1 || chinese>1 || light<40 || volume>200) return false;
-    for(int u=0;u<active.lessons;u++) if(lesson[u]>=active.lengths[u] || drill[u]>=active.lengths[u]) return false;
+    for(int u=0;u<active.lessons;u++) if(cursor(false,u)>=active.lengths[u] || cursor(true,u)>=active.lengths[u]) return false;
     for(auto &r:rec) if(r.level>4) return false;
     return true;
   }
@@ -48,6 +52,14 @@ inline bool clash(int a,int b){
 struct Study {
   Progress p;
   Page page=Home;
+  Page beforeLock=Home;
+  TouchLock guard;
+  bool touchGuard(uint32_t now,int count,int id,bool fresh,bool inside){
+    if(page!=Locked)return false;
+    int old=guard.percent;
+    if(guard.update(now,count,id,fresh,inside)){page=beforeLock;return true;}
+    return old!=guard.percent;
+  }
   Mode mode=Course;
   Sound sound=Quiet;
   uint32_t rng=71353;
@@ -67,6 +79,7 @@ struct Study {
   char letters[32]={}, expect[32]={};
   int typed=0, need=0, stem=0;
   #include "stats_state.inc"
+  #include "reset_state.inc"
   #include "drill_state.inc"
   #include "game_state.inc"
   #include "voice_state.inc"
@@ -159,7 +172,7 @@ struct Study {
     mode=m; length=step=wins=0;
     if(m==Browse) q[length++]=index;
     else if(m==Course || m==Dictate){
-      int u=p.unit, cursor=m==Course?p.lesson[u]:p.drill[u];
+      int u=p.unit, cursor=p.cursor(m==Dictate,u);
       for(int j=cursor;j<active.lengths[u] && length<Batch;j++) q[length++]=active.starts[u]+j;
     } else {
       int pool[Count], n=0;
@@ -190,8 +203,7 @@ struct Study {
       if(!mistake)record3(id(),page==Spell?1:0,true,helped);
       if(success)++wins;
       if(mode==Course || mode==Dictate) {
-        auto &cursor=(mode==Course?p.lesson:p.drill)[u];
-        cursor=(cursor+1)%active.lengths[u];
+        p.nextCursor(mode==Dictate,u);
       }
       dirty=true;
     }
@@ -202,11 +214,18 @@ struct Study {
   }
   void tap(int a) {
     sound=Quiet;
-    if(page==NoCard)return;
+    if(page==NoCard || page==Locked)return;
+    if(a==LockScreen && (page==Home || page==Options)){
+      guard=TouchLock{};beforeLock=page;page=Locked;sound=Stop;return;
+    }
     if(page==Rest){
       if(a==Family)beginFamily();
       if(a==Accounts){confirm=notice=0;page=Profiles;}
       return;
+    }
+    if(page==ProgressHub){progressTap(a);return;}
+    if(a==ManageProgress && (page==Options||page==Profiles) && !confirm && !daily.blocked()){
+      progressOrigin=page;page=ProgressHub;confirm=notice=clearTarget=0;sound=Stop;return;
     }
     if(page==VoiceLab||page==FamilyLink){voiceTap(a);return;}
     if(page>=Center && page<=Profiles){centerTap(a);return;}
@@ -238,6 +257,10 @@ struct Study {
         if(a>=Pick && a<Pick+active.lessons){p.unit=a-Pick;dirty=true;page=Home;}
         break;
       case Options:
+        if(a==RestartAudio){
+          q[0]=active.starts[p.unit];step=0;sound=Word;
+          break;
+        }
         if(a==FlipDark) dark=!dark;
         if(a==FlipAuto) p.automatic^=1;
         if(a==ChangeType) p.chinese^=1;
@@ -310,7 +333,7 @@ struct Study {
       case Done:
         if(a==More && mode==ErrorsRound){leave();break;}
         if(a==More) {
-          if((mode==Course && !p.lesson[p.unit]) || (mode==Dictate && !p.drill[p.unit])) page=Units;
+          if((mode==Course && !p.cursor(false,p.unit)) || (mode==Dictate && !p.cursor(true,p.unit))) page=Units;
           else beginRound(mode);
         }
         if(a==ReviewNow) beginRound(Due);

@@ -65,6 +65,9 @@ def main():
         info=command(p,'SCAN' if args.rescan else 'INFO')
         if not info.startswith('WI2 INFO '):raise RuntimeError(info)
         if not (args.status or args.check or args.open or args.rescan):
+            counts=next((kv[7:] for kv in info.split() if kv.startswith('counts=')), '')
+            if len(counts.split(','))!=len(BOOKS):
+                raise RuntimeError('Unexpected book slots. Refusing to replace books on a different edition.')
             if 'sd=1' not in info:raise RuntimeError('SD unavailable')
             for b in args.books:send(p,b)
             command(p,'INFO')

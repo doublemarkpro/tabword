@@ -14,43 +14,59 @@
     rect(x,y,w,h,gameTint(0xc2e6e2,0x305962),28);
     rect(x+2,y+2,w-4,h-4,gameTint(0xe4f6f9,0x172f43),26,gameTint(0xc8ede7,0x164248));
   }
-  // Keep the trail under both sprites. The boat stops short of the dock,
-  // but the waterline continues behind its base. Both ends are level.
-  void gameVoyage(int x,int y,int w,int h,int part,int total,bool island){
+  enum Voyage { IslandRoute, SpellingRoute, BeaconRoute };
+  // The boat stops short of the dock. The waterline continues behind its base.
+  void gameVoyage(int x,int y,int w,int h,int part,int total,Voyage route){
+    const bool island=route==IslandRoute,beacon=route==BeaconRoute;
     gameSea(x,y,w,h);
-    const int start=x+88,dock=x+w-101,cy=y+(island?105:117);
-    const int finish=dock-132;
-    const int cx=start+(finish-start)*part/larger(1,total);
+    const int start=x+88,dock=x+w-101,cy=y+(beacon?h/2:island?105:117);
+    const int spanX=dock-132-start,steps=larger(1,total);
+    // Even half-steps are stopping points. Odd ones are numbered buoys.
+    auto trackX=[&](int half){return start+(spanX*half+steps)/(2*steps);};
+    const int cx=trackX(2*part);
     auto trackY=[&](int px){
       int t=smaller(100,larger(0,(px-start-50)*100/(dock-start-106)));
       int u=t*(100-t);
-      int wave=u*u*(50-t)/(island?6500000:3950000);
+      int wave=u*u*(50-t)/(route==SpellingRoute?3950000:6500000);
       int slope=t*t*(300-2*t);
-      return y+(island?184:154)+wave+slope*(island?-44:8)/1000000;
+      int base=beacon?cy+18:y+(island?184:154);
+      return base+wave+slope*(beacon?20:island?-44:8)/1000000;
     };
-    if(!island && part==total)dot(dock,cy,86,gameTint(0xffecc3,0x58442b));
+    if(!island && part==total)dot(dock,cy,beacon?81:86,gameTint(0xffecc3,0x58442b));
+    const int clear=beacon?55:63;
     for(int px=start;px<=dock;px+=15){
       // The sail and the hull are separated by a transparent strip.
-      if(px>cx-55 && px<cx+55)continue;
+      if(px>cx-clear && px<cx+clear)continue;
+      if(beacon){
+        bool nearBuoy=false;
+        for(int k=0;k<total;++k){
+          int dx=px-trackX(2*k+1);
+          if(dx>-34 && dx<34){nearBuoy=true;break;}
+        }
+        if(nearBuoy)continue;
+      }
       dot(px,trackY(px),4,(px<cx||part==total)?Accent:gameTint(0x70aba8,0x67969c));
     }
-    sticker(island?5:4,dock,cy,154);
-    sticker(1,cx,trackY(cx)-24,126);
+    if(beacon)for(int k=0;k<total;++k){
+      int bx=trackX(2*k+1),by=trackY(bx);
+      bool passed=k<part,current=k==part;
+      dot(bx,by,27,passed||current?Green:gameTint(0x9fcac9,0x497780));
+      if(!passed)dot(bx,by,current?23:25,Paper);
+      snprintf(buf,sizeof buf,"%d",k+1);
+      label(buf,bx,by,26,passed?OnAccent:current?Green:Muted,Heavy,0);
+    }
+    sticker(island?5:4,dock,cy,beacon?150:154);
+    sticker(1,cx,trackY(cx)-(beacon?20:24),beacon?108:126);
     if(island)sticker(2,x+w-129,y+h-40,54);
-    else if(part==total)sticker(7,dock+54,cy-58,52);
-  }
-  void gameHeader(const char *name){
-    button(Back,16,18,101,70,"返回",None,2,26);
-    label(name,139,53,34,Ink,Heavy);
-    rect(0,105,1280,2,Rule);
+    else if(part==total)sticker(7,dock+(beacon?61:54),cy-(beacon?51:58),beacon?46:52);
   }
   void gameIsland() {
-    gameHeader("我的海岛");
+    heading("我的海岛");
     label(Titles[active.id],406,54,26,Green,Heavy);
     button(Study::GMenu,982,16,250,74,"去玩游戏",None,2,26);
     const auto &a=s.stats;
     int stars=gameStars();
-    gameVoyage(48,133,627,247,stars%10,9,true);
+    gameVoyage(48,133,627,247,stars%10,9,IslandRoute);
     snprintf(buf,sizeof buf,"%d 颗星",stars);
     int n=smaller(227,width(buf,29,Heavy));
     rect(69,149,86+n,62,Paper,31);
@@ -86,7 +102,7 @@
     }
   }
   void gameMenu() {
-    gameHeader("海岛游戏");
+    heading("海岛游戏");
     snprintf(buf,sizeof buf,"%s   ·   %s   %s",Titles[active.id],active.number(s.p.unit),active.names[s.p.unit]);
     label(buf,365,54,26,Green,Heavy,-1,622);
     snprintf(buf,sizeof buf,"%d",gameStars());
@@ -116,7 +132,7 @@
   }
   void gameHeading() {
     auto &g=s.game;
-    gameHeader(gameTitle(g.kind));
+    heading(gameTitle(g.kind));
     snprintf(buf,sizeof buf,"%s   ·   %s",active.number(s.p.unit),active.names[s.p.unit]);
     label(buf,352,54,24,Green,Heavy,-1,360);
     bar(758,47,214,g.solved,g.count,13);
@@ -232,7 +248,7 @@
   void gameBoat() {
     auto &g=s.game;
     auto &c=active.rows[g.ids[g.solved-(g.phase==Study::GAnswer)]];
-    gameVoyage(48,130,680,238,g.built,g.size,false);
+    gameVoyage(48,130,680,238,g.built,g.size,SpellingRoute);
     gamePanel(748,130,484,238,23,Paper,Rule);
     image(c.image,764,146,206,206,18,Paper);
     label("拼一拼",989,192,24,Muted,Heavy);
@@ -294,26 +310,7 @@
     bool answered=g.phase==Study::GAnswer;
     int step=g.solved-int(answered);
     const auto &c=active.rows[g.ids[step]];
-    gameSea(48,126,1184,177);
-    int dx=798/g.count;
-    int cx=141+dx*g.solved;
-    if(g.done())dot(1109,214,81,gameTint(0xffecc3,0x53452f));
-    sticker(4,1109,214,150);
-    if(g.done())sticker(7,1170,163,46);
-    for(int i=0;i<g.count;++i){
-      int x=141+dx*i;
-      for(int n=24;n<dx-18;n+=19)
-        dot(x+n,222,4,x<cx?Accent:gameTint(0x8bbab8,0x567f84));
-      if(i<g.solved){
-        dot(x,222,30,Paper);
-        icon(Tick,x,222,Green,Paper);
-      }else if(i>g.solved){
-        dot(x,222,25,Paper);
-        snprintf(buf,sizeof buf,"%d",i+1);
-        label(buf,x,222,23,Muted,Heavy,0);
-      }
-    }
-    sticker(1,cx,212,124);
+    gameVoyage(48,126,1184,177,g.solved,g.count,BeaconRoute);
     bool hear=step==2&&s.gameAudio();
     bool zhOptions=(step%2==0);
     if(hear){

@@ -8,7 +8,7 @@ namespace isle {
 constexpr const char *BaseNos[]={"Unit 1","Unit 2","Unit 3","Unit 4","Unit 5","Unit 6","Unit 7","Unit 8"};
 constexpr const char *Titles[]={"动物朋友","美味餐桌","城市出行","校园生活"};
 constexpr const char *BookIds[]={"3a","3b","4a","4b"};
-constexpr int TotalBooks=4, AudioLimit=128000;
+constexpr int TotalBooks=4, MaxUnits=Lessons, AudioLimit=128000;
 struct BookView {
   int id=0, count=0, lessons=0;
   const int *starts=nullptr,*lengths=nullptr;
@@ -18,15 +18,10 @@ struct BookView {
   const Glyph *extra=nullptr;
   int glyphs=0;
   uint32_t bytes=BookBytes, layout=0;
+  const char *tab(int u)const{return BaseNos[u];}
   const char *number(int u) const {return BaseNos[u];}
 };
 inline BookView active;
-struct LibraryStatus {
-  int counts[TotalBooks]={};
-  int failed=-1;
-  bool mounted=false;
-};
-inline LibraryStatus library;
 constexpr uint32_t PackMagic=0x32495357u, PackLimit=12*1024*1024;
 struct PackHeader {
   uint32_t magic,id,bytes,crc,count,lessons,glyphs,layout;
@@ -42,6 +37,43 @@ struct DiskRow {
   uint8_t unit,group,related,visual;
 };
 static_assert(sizeof(PackHeader)==32 && sizeof(DiskRow)==52 && sizeof(Glyph)==20,"Pack ABI");
+// A checkpoint contains per-unit cursors. Keep just enough of each card's
+// index to check these without loading another book or changing active.
+struct BookOutline {
+  uint32_t layout=0;
+  uint8_t lessons=0,lengths[MaxUnits]={};
+  template<class File> bool read(File &f,const PackHeader &h){
+    static_assert(Count<=255,"BookOutline length capacity");
+    *this={};
+    if(!h.plausible(h.id,f.size()) || h.lessons>MaxUnits ||
+       sizeof(h)+4*h.lessons+sizeof(DiskRow)*h.count+2*sizeof(Glyph)*h.glyphs>=h.bytes)return false;
+    uint32_t titles[MaxUnits];
+    if(f.read((uint8_t*)titles,4*h.lessons)!=4*h.lessons)return false;
+    DiskRow rows[16];
+    int last=-1;
+    for(unsigned i=0;i<h.count;){
+      unsigned n=h.count-i<16?h.count-i:16;
+      if(f.read((uint8_t*)rows,n*sizeof(DiskRow))!=n*sizeof(DiskRow))return false;
+      for(unsigned j=0;j<n;j++){
+        int u=rows[j].unit;
+        if(u>=int(h.lessons)||u<last||u>last+1)return false;
+        ++lengths[u];last=u;
+      }
+      i+=n;
+    }
+    if(last+1!=int(h.lessons))return false;
+    layout=h.layout;lessons=h.lessons;
+    return true;
+  }
+};
+struct LibraryStatus {
+  int counts[TotalBooks]={};
+  int failed=-1;
+  bool mounted=false;
+  int studied[TotalBooks]={-1,-1,-1,-1};
+  BookOutline outline[TotalBooks]={};
+};
+inline LibraryStatus library;
 struct PackIndex {
   BookView view;
   Card row[Count];
