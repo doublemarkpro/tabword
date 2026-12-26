@@ -15,6 +15,37 @@ void outputStatus(){
     output.plays,output.repairs,output.failed,screen.active(),screen.frames(),screen.flips,screen.accelerated,screen.timeouts,screen.errors,
     screen.flips?uint32_t(screen.totalUs/screen.flips):0,screen.worstUs,screen.copyUs);
 }
+// Exercise the regular settings buttons only on the unlocked home screen.
+// No automatic reboot. A host can request a hardware reset after readback.
+void orientationStatus(int request=-1){
+  using namespace isle;
+  if(study.page!=Home || trial || !active.raw){Serial.println("WI2 ERROR BUSY");return;}
+  bool ok=true;
+  if(request>=0){
+    flushOptions(true);
+    if(!nvs || options.pending || !familyFlushTime() || !history3.flush(true)){
+      Serial.println("WI2 ERROR STATE");return;
+    }
+    ok=invokeButton(Settings) && invokeButton(Orientation) &&
+       invokeButton(request?Inverted:Upright) && study.orientationNote==1;
+    if(study.page==OrientationPage)invokeButton(Back);
+    if(study.page==Options)invokeButton(Back);
+    ok=ok && study.page==Home && study.rotateNext==bool(request);
+  }
+  const unsigned r=M5.Display.getRotation();
+  const unsigned value=nvs&&progress.isKey("flip180")?progress.getUChar("flip180",2):0;
+  int hits=0;
+  for(int j=0;j<ui.nh;j++){
+    auto z=ui.hit[j];
+    int x=z.x+z.w/2,y=z.y+z.h/2;
+    int32_t tx=r==1?719-y:y,ty=r==1?x:1279-x;
+    M5.Display.convertRawXY(&tx,&ty);
+    if(abs(tx-x)<=1 && abs(ty-y)<=1 && ui.action(tx,ty)==z.id)++hits;
+  }
+  Serial.printf("WI2 ORIENT pass=%d current=%d next=%d stored=%u rotation=%u dual=%d touch=%d hits=%d targets=%d\n",
+    ok && nvs && value==study.rotateNext && (r==1||r==3) && ui.nh>0 && hits==ui.nh && M5.Touch.isEnabled(),
+    study.rotated,study.rotateNext,value,r,screen.active(),M5.Touch.isEnabled(),hits,ui.nh);
+}
 // Submit the same full scene twice, sample both native pages independently.
 void verifyDisplay(){
   if(study.page!=isle::Home || trial || !screen.active()){Serial.println("WI2 FRAME pass=0");return;}

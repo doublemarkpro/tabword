@@ -17,6 +17,7 @@ extern "C" {
   __attribute__((import_module("env"),import_name("play"))) void play(const int16_t*,int,int,int);
   __attribute__((import_module("env"),import_name("save"))) int save(int slot,unsigned settings,int onlyRecord);
   __attribute__((import_module("env"),import_name("backup"))) int backup(int slot,int restore);
+  __attribute__((import_module("env"),import_name("saveOrientation"))) int saveOrientation(int inverted);
 }
 #define EX(name) extern "C" __attribute__((export_name(#name)))
 static UI ui;
@@ -136,7 +137,7 @@ static void persist(bool onlyRecord=false) {
   s.storage=save(index,common,onlyRecord);
   s.dirty=false;
 }
-EX(init) void init(unsigned seed,int day,int storage,int audio,int slot,unsigned settings,int pupil) {
+EX(init) void init(unsigned seed,int day,int storage,int audio,int slot,unsigned settings,int pupil,int inverted) {
   ui.pixels=pixels;ui.blob=data;ui.swap=false;
   ui.photo=[](Part p,int x,int y,int w,int h){
     const auto start=p.offset==cover.offset?data:active.raw;
@@ -146,6 +147,7 @@ EX(init) void init(unsigned seed,int day,int storage,int audio,int slot,unsigned
   auto &s=ui.s;
   s.storage=storage; s.audio=audio; s.rng=seed|1; s.today=day;
   s.profile=pupil>=0 && pupil<3?pupil:0;
+  s.rotated=s.rotateNext=inverted==1;
   selectBook(slot>0&&slot<TotalBooks?slot:0);
 }
 static void loadProfile() {
@@ -276,7 +278,13 @@ static int act(int a) {
     persist();
     return 1;
   }
+  const bool choosing=s.page==OrientationPage && (a==Upright||a==Inverted);
+  const bool previous=s.rotateNext;
   s.tap(a);
+  if(choosing && !saveOrientation(s.rotateNext)){
+    s.rotateNext=previous;
+    s.orientationNote=2;
+  }
   if(!s.undoOffered())undoOwner=-1;
   if(s.page==Locked)s.guard.panelInput(lastTick,0,false); // Click arrives on release.
   return dispatch();

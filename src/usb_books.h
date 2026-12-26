@@ -246,6 +246,9 @@ bool usbBooks(){
       Serial.printf("WI2 SPACE total=%llu used=%llu free=%llu\n",total,used,total>used?total-used:0ULL);
     }
     else if(!strcmp(line,"WI2 ENGINE"))outputStatus();
+    else if(!strcmp(line,"WI2 ORIENT"))orientationStatus();
+    else if(!strcmp(line,"WI2 ORIENT 0"))orientationStatus(0);
+    else if(!strcmp(line,"WI2 ORIENT 1"))orientationStatus(1);
     else if(!strcmp(line,"WI2 FRAME"))verifyDisplay();
     else if(isle::active.raw && !strcmp(line,"WI2 RESCUE"))verifyRecovery();
     else if(!strcmp(line,"WI2 ROUTE"))routeTest();

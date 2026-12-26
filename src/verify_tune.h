@@ -56,7 +56,10 @@ void testTune(){
     lockedInput(14819,1,2,false,true);
     EXPECT_UI(study.page==Locked && lockedInput(14820,1,2,false,true) && study.page==Home);
     displayFrame();
-    EXPECT_UI(t.press(Settings) && t.panel() && t.capture("settings") && t.press(Back));
+    EXPECT_UI(t.press(Settings) && t.panel() && t.capture("settings"));
+    EXPECT_UI(t.press(Orientation) && study.page==OrientationPage && t.press(Inverted));
+    EXPECT_UI(!study.rotated && study.rotateNext && study.orientationNote==1 && t.panel() && t.capture("orientation"));
+    EXPECT_UI(t.press(Upright) && !study.rotateNext && t.press(Back) && study.page==Options && t.press(Back));
     EXPECT_UI(t.press(BookList) && study.page==Books);
     sampleBooks();
     EXPECT_UI(t.panel() && t.capture("books"));

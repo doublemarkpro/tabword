@@ -5,7 +5,7 @@ By default the ten isolated trial rounds return counters only. --frames DIR
 requests 18 sampled game frames and creates a new output directory.
 --parent-only runs the offline parent-center probe instead. Its four test
 screens always arrive over USB and are saved only when --frames is given.
---ui-only runs the 3.2.1 UI probe and returns eighteen fixed screenshots.
+--ui-only runs the 3.2.2 UI probe and returns nineteen fixed screenshots.
 All commands use a temporary pupil. The QR codes contain synthetic data.
 """
 import argparse
@@ -17,7 +17,7 @@ import zlib
 from sync import connect
 
 GAMES = ('flip', 'boat', 'fish', 'pairs', 'beacon')
-TUNE = ('home', 'lock', 'lock-start', 'lock-part', 'settings', 'books', 'check', 'loading', 'quiz', 'detail', 'spelling', 'progress', 'confirm-unit', 'cleared', 'confirm-book', 'restored', 'night', 'lock-night')
+TUNE = ('home', 'lock', 'lock-start', 'lock-part', 'settings', 'orientation', 'books', 'check', 'loading', 'quiz', 'detail', 'spelling', 'progress', 'confirm-unit', 'cleared', 'confirm-book', 'restored', 'night', 'lock-night')
 PARENT = ('qr-day', 'qr-night', 'rest', 'clock-rest')
 
 
@@ -148,7 +148,7 @@ def main():
         require(all(initial[k] == after[k] for k in keys), 'Book or settings changed')
     probe = 'four parent-center screens' if args.parent_only else 'ten trial rounds'
     if args.ui_only:
-        probe = 'eighteen UI screens'
+        probe = 'nineteen UI screens'
     print('Verified ' + probe + ' and restored state.')
 
 

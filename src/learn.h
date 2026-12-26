@@ -9,7 +9,7 @@
 #include "touch_lock.h"
 
 namespace isle {
-enum Page { Home, Units, Options, Shelf, Quiz, Detail, Spell, Done, Books, ManageShelf, Center, Plan, Errors, Report, Profiles, DrillHub, Lexicon, ExamHub, DrillRun, DrillResult, VoiceLab, FamilyLink, Island, Games, GamePlay, NoCard, Rest, Locked, ProgressHub };
+enum Page { Home, Units, Options, Shelf, Quiz, Detail, Spell, Done, Books, ManageShelf, Center, Plan, Errors, Report, Profiles, DrillHub, Lexicon, ExamHub, DrillRun, DrillResult, VoiceLab, FamilyLink, Island, Games, GamePlay, NoCard, Rest, Locked, ProgressHub, OrientationPage };
 enum Mode { Course, Dictate, Saved, Due, Browse, BrowseError, ErrorsRound };
 enum Sound { Quiet, Word, Sentence, Stop };
 enum Action {
@@ -17,7 +17,7 @@ enum Action {
   HearExample, DontKnow, ToSpell, Advance, Hint, Erase, Check, Reveal, Again, More,
   PrevList, NextList, FlipAuto, ChangeType, VolumeDown, VolumeUp, Dimmer, Brighter,
   BookList, RefreshBooks, AddWords=40, UndoRemove, FinishShelf, ChooseBook=60, ShelfUnit=70,
-  FlipDark=80, TrackVoice, ConfirmProfile, LockScreen, UnlockScreen, RestartAudio, Choice=100, Pick=110, Letter=120, OpenCard=200, RemoveSaved=500, ToggleSaved=800
+  FlipDark=80, TrackVoice, ConfirmProfile, LockScreen, UnlockScreen, RestartAudio, Orientation=90, Upright, Inverted, Choice=100, Pick=110, Letter=120, OpenCard=200, RemoveSaved=500, ToggleSaved=800
 };
 constexpr int Batch=10, PerPage=6;
 constexpr unsigned Version=0x57490302;
@@ -69,6 +69,9 @@ struct Study {
   static constexpr int PhonesMax=120;
   uint8_t phonesVolume=40;
   bool dark=false;
+  // The stand belongs to the device, independent of the book and pupil.
+  bool rotated=false, rotateNext=false;
+  int orientationNote=0;
   bool phones=false,routeFault=false,routeWaiting=false;
   int playbackVolume() const {return phones?phonesVolume:p.volume;}
   int q[Batch]={}, length=0, step=0, wins=0, list=0;
@@ -221,6 +224,14 @@ struct Study {
     if(page==Rest){
       if(a==Family)beginFamily();
       if(a==Accounts){confirm=notice=0;page=Profiles;}
+      return;
+    }
+    if(page==Options && a==Orientation){
+      page=OrientationPage;orientationNote=0;sound=Stop;return;
+    }
+    if(page==OrientationPage){
+      if(a==Back)page=Options;
+      if(a==Upright || a==Inverted){rotateNext=a==Inverted;orientationNote=1;}
       return;
     }
     if(page==ProgressHub){progressTap(a);return;}

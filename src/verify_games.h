@@ -45,7 +45,7 @@ struct GameProbe {
              study.page!=isle::Island && study.page!=isle::Center && study.page!=isle::Rest &&
              study.page!=isle::Home && study.page!=isle::Options && study.page!=isle::Locked &&
              study.page!=isle::Quiz && study.page!=isle::Detail && study.page!=isle::Spell &&
-             study.page!=isle::Books && study.page!=isle::ProgressHub)return false;
+             study.page!=isle::Books && study.page!=isle::ProgressHub && study.page!=isle::OrientationPage)return false;
     auto *buf=(uint16_t*)isle::Storage::allocate(640*360*4);
     if(!buf)return false;
     size_t n=0;

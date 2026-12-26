@@ -20,7 +20,7 @@ function bytes(text) {
   return data;
 }
 const wasm=new WebAssembly.Module(bytes('@@WASM@@'));
-const api=new WebAssembly.Instance(wasm,{env:{photo,save,play,backup}}).exports;
+const api=new WebAssembly.Instance(wasm,{env:{photo,save,play,backup,saveOrientation}}).exports;
 api.construct();
 const heap=api.memory.buffer;
 const book=loadBook();
@@ -64,8 +64,18 @@ function backup(i,recover){
     return 1;
   } catch {return 0;}
 }
-let storage=true,current=0,settings=0,pupil=0;
+// Shared across pupils. The active orientation stays fixed until reload.
+const orientationKey=prefix+'-orientation';
+function saveOrientation(inverted) {
+  try {
+    const value=inverted?'180':'0';
+    localStorage.setItem(orientationKey,value);
+    return +(localStorage.getItem(orientationKey)===value);
+  } catch {return 0;}
+}
+let storage=true,current=0,settings=0,pupil=0,rotated=false;
 try {
+  rotated=localStorage.getItem(orientationKey)==='180';
   current=Number(localStorage.getItem(prefix+'-current'));
   settings=Number(localStorage.getItem(prefix+'-settings'));
   pupil=Number(localStorage.getItem(prefix+'-pupil'));
@@ -196,10 +206,16 @@ const instructions=[
   '四册样例已内嵌 · 点击重新读卡以校验',
   '今天的学习已结束',
   '长按解锁按钮 1.5 秒 · 提前松开或移开可取消 · 10 秒无操作自动灭屏',
-  '仅管理当前学员的本册进度 · 清除后可在结果页撤销 · Esc 返回'
+  '仅管理当前学员的本册进度 · 清除后可在结果页撤销 · Esc 返回',
+  '选择屏幕方向后刷新页面生效 · Esc 返回学习设置'
 ];
 function paint(){
-  for(let i=0;i<frame.length;i++)out[i]=rgb[frame[i]];
+  // Rotate the final RGB565 image so exported canvas PNGs match the screen.
+  if(rotated){
+    for(let i=0,j=frame.length-1;i<frame.length;i++,j--)out[i]=rgb[frame[j]];
+  }else{
+    for(let i=0;i<frame.length;i++)out[i]=rgb[frame[i]];
+  }
   ctx.putImageData(image,0,0);
 }
 function guidance(){
@@ -233,6 +249,7 @@ async function draw(recheck=false) {
     canvas.dataset.page=api.page();
     canvas.dataset.book=ids[api.volume()];
     canvas.dataset.panel=api.panelOff()?'off':'on';
+    canvas.dataset.orientation=rotated?'180':'0';
     canvas.dataset.profile=api.profile()+1;
     $('footer span').textContent=(recheck?'四册样例已重新校验 · ':'')+guidance();
     status.hidden=true;
@@ -241,7 +258,9 @@ async function draw(recheck=false) {
 }
 function xy(e) {
   const r=canvas.getBoundingClientRect();
-  return [Math.floor((e.clientX-r.left)*W/r.width),Math.floor((e.clientY-r.top)*H/r.height)];
+  const x=Math.floor((e.clientX-r.left)*W/r.width);
+  const y=Math.floor((e.clientY-r.top)*H/r.height);
+  return rotated?[W-1-x,H-1-y]:[x,y];
 }
 function input(action,...args) {
   if(busy || api.page()===27) return;
@@ -297,7 +316,7 @@ $('#more').onclick=()=>{
 $('dialog').onclose=()=>canvas.focus({preventScroll:true});
 $('#full').hidden=!document.fullscreenEnabled;
 $('#full').onclick=()=>{$('section').requestFullscreen().catch(console.warn);canvas.focus({preventScroll:true});};
-api.init((Math.random()*0xffffffff)|1,day(),+storage,+!!Audio,current,settings,pupil);
+api.init((Math.random()*0xffffffff)|1,day(),+storage,+!!Audio,current,settings,pupil,+rotated);
 draw();
 setInterval(()=>{
   if(busy || document.hidden || $('dialog[open]'))return;

@@ -55,7 +55,7 @@ function checkEmbeddedBooks(){
     const captures=new Set();
     const selected=new Set(['home','center','books','card','pictures','lexicon','drill','exam','games',
       'flip','boat','fish','pairs','beacon','island','island-dark','report','voice','games-dark','family',
-      'progress','confirm-unit','cleared','confirm-book']);
+      'progress','confirm-unit','cleared','confirm-book','orientation']);
     const capture=async name=>{
       if(!screens || !selected.has(name))return;
       assert(!captures.has(name),'Duplicate screenshot: '+name);
@@ -98,7 +98,7 @@ function checkEmbeddedBooks(){
     const flip=async name=>{await tap(1010,381);await screen(2);await theme(name);};
     const press=async(key,page)=>{await p.keyboard.press(key);await screen(page);};
     await p.goto(pathToFileURL(path.resolve('preview/Word-Isle.html')).href);
-    assert.match(await p.title(),/Tabword.*3\.2\.1/);
+    assert.match(await p.title(),/Tabword.*3\.2\.2/);
     await home('3a');await theme('light');await capture('home');
     await tap(366,53);await screen(27);
     assert.equal(await view.getAttribute('data-panel'),'off');
@@ -328,6 +328,37 @@ function checkEmbeddedBooks(){
     await tap(1102,424);await tap(1110,593);assert.deepEqual(await state('3a'),originalRecord);
     await back(10);await back(0);
     console.log('Progress passed: unit and book, cancel, undo, rollback, manual backup, reload, pupil and book isolation.');
+    // Compare the canvas itself, including the JPEG, before and after a
+    // reload. CSS transforms alone must not pass the PNG orientation check.
+    const frameHash=reverse=>view.evaluate(async(c,reverse)=>{
+      const pixels=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+      if(reverse)new Uint32Array(pixels.buffer).reverse();
+      return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',pixels)));
+    },reverse);
+    const upright=await frameHash(false),progressBeforeRotation=await state('3a');
+    await tap(1195,52);await screen(2);await tap(1120,53);await screen(29);
+    await capture('orientation');
+    await tap(945,340);await screen(29);await back(2);await back(0);
+    assert.deepEqual(await frameHash(false),upright,'A new orientation waits for reload');
+    await p.reload();await home('3a');
+    assert.equal(await view.getAttribute('data-orientation'),'180');
+    assert.deepEqual(await frameHash(true),upright,'Inverted pixels must match the original frame');
+    const invertedTap=(x,y)=>tap(1279-x,719-y);
+    await invertedTap(366,53);await screen(27);
+    assert.equal(await view.getAttribute('data-panel'),'off');
+    await invertedTap(640,500);await screen(27);
+    assert.equal(await view.getAttribute('data-panel'),'on');
+    const invertedBounds=await view.boundingBox();
+    await p.mouse.move(invertedBounds.x+invertedBounds.width/2,invertedBounds.y+invertedBounds.height*220/720);
+    await p.mouse.down();await screen(0);await p.mouse.up();
+    await invertedTap(1195,52);await screen(2);await invertedTap(1120,53);await screen(29);
+    await invertedTap(336,340);await screen(29);
+    assert.equal(await view.getAttribute('data-orientation'),'180');
+    await p.reload();await home('3a');
+    assert.equal(await view.getAttribute('data-orientation'),'0');
+    assert.deepEqual(await frameHash(false),upright);
+    assert.deepEqual(await state('3a'),progressBeforeRotation);
+    console.log('Orientation passed: reload, pixel rotation, tap and unlock mapping, return to upright, progress intact.');
     await tap(1195,52);await screen(2);await flip('dark');await back(0);
     await tap(480,53);await screen(10);
     await open(6,23,'games-dark');await p.keyboard.press('5');await screen(24);
@@ -339,6 +370,6 @@ function checkEmbeddedBooks(){
       assert.deepEqual(captures,selected);
       console.log(captures.size,'sample screenshots saved to docs/screens/');
     }
-    console.log('Tabword 3.2.1 offline preview passed. Four sample books, rescan, lock, playback, spelling, dictation, results, bookmarks, progress, brightness, themes and reload.');
+    console.log('Tabword 3.2.2 offline preview passed. Four sample books, rescan, lock, playback, spelling, dictation, results, bookmarks, progress, brightness, themes and reload.');
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

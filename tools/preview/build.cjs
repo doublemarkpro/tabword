@@ -32,9 +32,10 @@ if(compile.error) throw compile.error;
 if(compile.status!==0) process.exit(compile.status||1);
 const wasm=fs.readFileSync(out);
 const mod=new WebAssembly.Module(wasm);
-assert.deepEqual(WebAssembly.Module.imports(mod).map(i=>i.name).sort(),['backup','photo','play','save']);
+assert.deepEqual(WebAssembly.Module.imports(mod).map(i=>i.name).sort(),['backup','photo','play','save','saveOrientation']);
 let pictures=0, samples=0, lastImage=null, pcm=null;
 const api=new WebAssembly.Instance(mod,{env:{
+  saveOrientation(inverted){assert(inverted===0||inverted===1);return 1;},
   photo(offset,size) {
     assert.equal(bytes.readUInt16BE(offset),0xffd8);
     assert.equal(bytes.readUInt16BE(offset+size-2),0xffd9);
@@ -47,7 +48,7 @@ const bytes=Buffer.from(api.memory.buffer,api.book(),capacity);
 let offset=0;
 for(const raw of blocks){offset=(offset+3)&~3;bytes.set(raw,offset);offset+=raw.length;}
 assert(api.scan(),'Book validation failed');
-api.init(34,9000,1,1,0,0,0);
+api.init(34,9000,1,1,0,0,0,0);
 // The home screen may combine flash-resident sprites and JPEG artwork.
 // Browser checks exercise the full composition, including decoded JPEGs.
 api.render();assert.equal(api.page(),0);assert.equal(api.volume(),0);

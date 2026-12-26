@@ -221,12 +221,43 @@ struct UI:Paint {
     button(UnlockScreen,TouchLock::X,TouchLock::Y,TouchLock::W,TouchLock::H,"长按解锁",UnlockIcon,2,33);
     lockMeter();
   }
+  void orientationPage(){
+    heading("屏幕方向");
+    label("词屿  3.2.2",1224,53,25,Green,Heavy,1);
+    label(s.rotated?"当前方向  ·  旋转 180°":"当前方向  ·  默认方向",640,146,28,Muted,Heavy,0);
+    for(int i=0;i<2;i++){
+      int cx=i?944:336;
+      bool chosen=s.rotateNext==bool(i);
+      frame(cx-286,199,572,309,27,chosen?Pale:Paper,chosen?Green:Rule,chosen?4:2);
+      if(chosen)icon(Tick,cx+230,249,Green,Pale);
+      // Reuse the island art. The two small screens mirror the actual stand positions.
+      frame(cx-133,241,266,158,19,Paper,Ink,6);
+      sticker(5,cx-36,320,108);
+      sticker(1,cx+56,338,66);
+      if(i){
+        constexpr int halfWidth=112, halfHeight=60;
+        for(int y=0;y<halfHeight;y++)for(int x=-halfWidth;x<halfWidth;x++){
+          auto &a=pixels[(320-halfHeight+y)*1280+cx+x];
+          auto &b=pixels[(320+halfHeight-1-y)*1280+cx-1-x];
+          auto tmp=a;a=b;b=tmp;
+        }
+      }
+      label(i?"旋转 180°":"默认方向",cx,453,33,chosen?Green:Ink,Heavy,0);
+      zone(cx-286,199,572,309,i?Inverted:Upright);
+    }
+    const bool failed=s.orientationNote==2;
+    const char *next=s.rotateNext?"旋转 180°":"默认方向";
+    snprintf(buf,sizeof buf,failed?"保存失败  ·  下次启动仍为%s":
+             s.orientationNote==1?"已保存  ·  下次启动使用%s":"下次启动  ·  %s",next);
+    label(buf,640,579,31,failed?Coral:Green,Heavy,0);
+    label(failed?"请重新选择方向，或检查设备存储。":"点选即保存。重启或复位后，屏幕和触摸方向一起切换。",640,642,25,Muted,Body,0);
+  }
   void settings(){
     heading("学习设置");
     button(LockScreen,344,17,174,72,"锁屏",LockIcon,1,26);
     button(RestartAudio,541,17,211,72,"恢复声音",Audio,1,26);
     button(Study::ManageProgress,775,17,222,72,"管理进度",Book,1,26);
-    label("词屿  3.2.1",1224,53,25,Green,Heavy,1);
+    button(Orientation,1018,17,214,72,"屏幕方向",AgainIcon,s.rotateNext!=s.rotated?2:1,26);
     frame(48,130,1184,502,25);
     const char *names[]={s.phones?"耳机音量":"播放音量","屏幕亮度","深色模式","进入词卡自动朗读","认词题型"};
     for(int i=0;i<5;i++){
@@ -434,6 +465,7 @@ struct UI:Paint {
       case Books:books();break;
       case Units:units();break;
       case Options:settings();break;
+      case OrientationPage:orientationPage();break;
       case Shelf:shelf();break;
       case ManageShelf:manageShelf();break;
       case Quiz:quiz();break;

@@ -353,6 +353,16 @@ bool loadAvailable(int preferred){
 void processTouch(int x,int y) {
   const int action=ui.action(x,y);
   if(!action) return;
+  if(study.page==isle::OrientationPage && (action==isle::Upright || action==isle::Inverted)){
+    const bool previous=study.rotateNext;
+    study.tap(action);
+    const uint8_t value=study.rotateNext;
+    if(!trial && (!nvs || (previous!=value &&
+       (progress.putUChar("flip180",value)!=1 || progress.getUChar("flip180",2)!=value)))){
+      study.rotateNext=previous;study.orientationNote=2;
+    }
+    displayFrame();return;
+  }
   if(action==isle::ConfirmProfile && study.page==isle::ProgressHub){
     int request=study.confirm;
     bool ok=resetStore.commit();
@@ -422,6 +432,11 @@ void setup(){
   Serial.setRxBufferSize(12288);
   Serial.begin(115200);
   if(M5.Display.width()<M5.Display.height()) M5.Display.setRotation((M5.Display.getRotation()+1)%4);
+  study.storage=nvs=progress.begin("tabword",false);
+  // Apply once, before the first visible frame and the native buffer probe.
+  // M5.Touch reads through this same display's convertRawXY transform.
+  study.rotated=study.rotateNext=nvs && progress.isKey("flip180") && progress.getUChar("flip180",0)==1;
+  if(study.rotated)M5.Display.setRotation((M5.Display.getRotation()+2)&3);
   if(M5.Display.width()!=1280 || M5.Display.height()!=720){fail("Requires M5Stack Tab5 1280 x 720");return;}
   M5.Display.fillScreen(TFT_BLACK);
   if((uintptr_t(isle_end)-uintptr_t(isle_blob))!=isle::BookBytes ||
@@ -441,7 +456,6 @@ void setup(){
     if(!canvas.drawJpg((a.offset==isle::cover.offset?isle_blob:isle::active.raw)+a.offset,a.size,x,y,w,h,0,0,zoom,zoom))
       Serial.printf("JPEG failed at %lu\n",(unsigned long)a.offset);
   };
-  study.storage=nvs=progress.begin("tabword",false);
   readOptions();
   store.scan(false,scanProgress);
   int last=nvs && progress.isKey("current")?progress.getUChar("current",0):0;
@@ -459,7 +473,7 @@ void setup(){
     if(!b) study.audio=false;
   }
   if(study.audio)output.start();
-  Serial.printf("Word Isle 3.2.1 | %d cards | CRC OK | touch %d | speaker %d | NVS %d | PSRAM %u free\n",
+  Serial.printf("Word Isle 3.2.2 | %d cards | CRC OK | touch %d | speaker %d | NVS %d | PSRAM %u free\n",
                 isle::active.count,M5.Touch.isEnabled(),study.audio,nvs,ESP.getFreePsram());
   displayFrame();
   Serial.printf("HOME ready | %dx%d | dual=%d | RTC=%d | firstFrame=%d\n",
